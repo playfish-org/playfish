@@ -12,7 +12,6 @@ Music (Lidarr) and books (Readarr) are planned for milestone 2; see [docs/ARCHIT
 ## Run on Unraid / Docker
 
 ```sh
-export ARGUS_TORRENT_API_KEY=$(openssl rand -hex 32)
 docker compose up -d --build
 ```
 
@@ -21,7 +20,8 @@ Then open `http://<server>:7979`:
 1. Create the admin account.
 2. **Settings → General**: paste a TMDB API key (free at themoviedb.org → Settings → API),
    unless you built one in (see below).
-3. **Settings → Torrent client**: press Test. The compose file already sets the URL and key.
+3. **Settings → Torrent client**: press Test. The address is preset, and the API key is created by the
+   torrent client on first start and picked up automatically (leave the key field empty).
 4. **Settings → Media Management**: add root folders `/data/media/movies` (movies) and `/data/media/tv` (TV).
 5. **Indexers → Add indexer**: pick sites from the built-in list (Prowlarr's site definitions, public
    sites for now), or add a Torznab feed such as an existing Prowlarr/Jackett endpoint.
@@ -40,11 +40,11 @@ library sit on different mounts, Argus falls back to copying.
 
 ```sh
 # Torrent daemon
-ARGUS_TORRENT_API_KEY=dev ARGUS_TORRENT_DATA=./data/torrent ARGUS_TORRENT_DOWNLOAD_DIR=./data/downloads \
+ARGUS_TORRENT_DATA=./data/torrent ARGUS_TORRENT_DOWNLOAD_DIR=./data/downloads \
   cargo run -p argus-torrent
 
 # Server (http://localhost:7979)
-ARGUS_CONFIG=./data/server ARGUS_TORRENT_URL=http://localhost:9091 ARGUS_TORRENT_API_KEY=dev \
+ARGUS_CONFIG=./data/server ARGUS_TORRENT_URL=http://localhost:9091 ARGUS_TORRENT_API_KEY_FILE=./data/torrent/api_key \
   cargo run -p argus-server
 
 # UI with hot reload (proxies /api to :7979)
