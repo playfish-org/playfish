@@ -1,0 +1,67 @@
+# argus on Unraid (or any Docker host).
+#
+# Both containers mount the SAME host share at /data so imports can hardlink
+# (no extra disk space, and seeding continues). Suggested layout on the share:
+#   /data/torrents/{movies,tv,manual}   ← argus-torrent downloads here
+#   /data/media/movies, /data/media/tv  ← add these as root folders in argus
+#
+# Set ARGUS_TORRENT_API_KEY to a long random string, e.g. `openssl rand -hex 32`.
+# Host paths default to Unraid; override in .env on other machines, e.g.
+#   ARGUS_APPDATA=./data/appdata
+#   ARGUS_DATA=./data/share
+
+name: argus
+
+services:
+  argus-torrent:
+    image: argus-torrent
+    build:
+      context: .
+      dockerfile: apps/argus-torrent/Dockerfile
+    container_name: argus-torrent
+    user: "99:100"
+    environment:
+      ARGUS_TORRENT_API_KEY: ${ARGUS_TORRENT_API_KEY:?set ARGUS_TORRENT_API_KEY}
+    volumes:
+      - ${ARGUS_APPDATA:-/mnt/user/appdata}/argus-torrent:/config
+      - ${ARGUS_DATA:-/mnt/user/data}:/data
+    ports:
+      - "6881:6881/tcp"
+      - "6881:6881/udp"
+      # The API (9091) stays internal; argus-server reaches it over the compose network.
+    restart: unless-stopped
+
+  argus:
+    image: argus-server
+    build:
+      context: .
+      dockerfile: apps/argus-server/Dockerfile
+      args:
+        # Optional: a TMDB key built into Argus, so nobody has to enter one in Settings.
+        ARGUS_TMDB_API_KEY: ${ARGUS_TMDB_API_KEY:-}
+    container_name: argus
+    user: "99:100"
+    environment:
+      ARGUS_TORRENT_URL: http://argus-torrent:9091
+      # used for sites behind Cloudflare/DDoS-Guard bot checks (can be changed in Settings → General)
+      ARGUS_FLARESOLVERR_URL: http://flaresolverr:8191
+      ARGUS_TORRENT_API_KEY: ${ARGUS_TORRENT_API_KEY:?set ARGUS_TORRENT_API_KEY}
+    volumes:
+      - ${ARGUS_APPDATA:-/mnt/user/appdata}/argus:/config
+      - ${ARGUS_DATA:-/mnt/user/data}:/data
+    ports:
+      - "7979:7979"
+    depends_on:
+      - argus-torrent
+      - flaresolverr
+    restart: unless-stopped
+
+  # Opens pages in a real browser to get past Cloudflare/DDoS-Guard bot checks for built-in indexers.
+  # Not exposed outside the compose network. Remove this service (and the depends_on entry above)
+  # if you don't need it, or point Settings → General at an existing FlareSolverr.
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: argus-flaresolverr
+    environment:
+      LOG_LEVEL: info
+    restart: unless-stopped
