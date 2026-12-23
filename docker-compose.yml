@@ -1,62 +1,104 @@
-# argus on Unraid (or any Docker host).
+# blofish on Unraid (or any Docker host).
 #
 # Both containers mount the SAME host share at /data so imports can hardlink
 # (no extra disk space, and seeding continues). Suggested layout on the share:
-#   /data/torrents/{movies,tv,manual}   ← argus-torrent downloads here
-#   /data/media/movies, /data/media/tv  ← add these as root folders in argus
+#   /data/torrents/{movies,tv,manual}   ← blofish-torrent downloads here
+#   /data/media/movies, /data/media/tv  ← add these as root folders in blofish
 #
-# The torrent client creates its API key on first start (in its config folder); Argus reads it from
-# there. Set ARGUS_TORRENT_API_KEY in .env only if you want to choose the key yourself.
+# The torrent client creates its API key on first start (in its config folder); Blofish reads it from
+# there. Set BLOFISH_TORRENT_API_KEY in .env only if you want to choose the key yourself.
 # Host paths default to Unraid; override in .env on other machines, e.g.
-#   ARGUS_APPDATA=./data/appdata
-#   ARGUS_DATA=./data/share
+#   BLOFISH_APPDATA=./data/appdata
+#   BLOFISH_DATA=./data/share
+#
+# Network shares: add NFS or SMB shares in Settings → Storage and blofish-mount mounts them at
+# /shares/<name> in both containers, while everything runs. BLOFISH_SHARES is where those mounts live
+# on the Docker host; it has to be on a shared mount (see "mount propagation" in the Docker docs).
+# The default works on Docker Desktop and on most Linux hosts. On Unraid use a folder under
+# /mnt/disks (or /mnt/remotes), e.g. BLOFISH_SHARES=/mnt/disks/blofish-shares.
+#
+# Alternatively docker-compose.nfs.yml mounts /data itself from an NFS server.
 
-name: argus
+name: blofish
 
 services:
-  argus-torrent:
-    image: argus-torrent
+  blofish-torrent:
+    image: blofish-torrent
     build:
       context: .
-      dockerfile: apps/argus-torrent/Dockerfile
-    container_name: argus-torrent
+      dockerfile: apps/blofish-torrent/Dockerfile
+    container_name: blofish-torrent
     user: "99:100"
     environment:
-      ARGUS_TORRENT_API_KEY: ${ARGUS_TORRENT_API_KEY:-}
+      BLOFISH_TORRENT_API_KEY: ${BLOFISH_TORRENT_API_KEY:-}
     volumes:
-      - ${ARGUS_APPDATA:-/mnt/user/appdata}/argus-torrent:/config
-      - ${ARGUS_DATA:-/mnt/user/data}:/data
+      - ${BLOFISH_APPDATA:-/mnt/user/appdata}/blofish-torrent:/config
+      - ${BLOFISH_DATA:-/mnt/user/data}:/data
+      - ${BLOFISH_SHARES:-/var/lib/docker/blofish-shares}:/shares:rslave
     ports:
       - "6881:6881/tcp"
       - "6881:6881/udp"
-      # The API (9091) stays internal; argus-server reaches it over the compose network.
+      # The API (9091) stays internal; blofish-server reaches it over the compose network.
+    depends_on:
+      blofish-mount:
+        condition: service_healthy
     restart: unless-stopped
 
-  argus:
-    image: argus-server
+  blofish:
+    image: blofish-server
     build:
       context: .
-      dockerfile: apps/argus-server/Dockerfile
+      dockerfile: apps/blofish-server/Dockerfile
       args:
-        # Optional: a TMDB key built into Argus, so nobody has to enter one in Settings.
-        ARGUS_TMDB_API_KEY: ${ARGUS_TMDB_API_KEY:-}
-    container_name: argus
+        # Optional: a TMDB key built into Blofish, so nobody has to enter one in Settings.
+        BLOFISH_TMDB_API_KEY: ${BLOFISH_TMDB_API_KEY:-}
+    container_name: blofish
     user: "99:100"
     environment:
-      ARGUS_TORRENT_URL: http://argus-torrent:9091
+      BLOFISH_TORRENT_URL: http://blofish-torrent:9091
       # used for sites behind Cloudflare/DDoS-Guard bot checks (can be changed in Settings → General)
-      ARGUS_FLARESOLVERR_URL: http://flaresolverr:8191
-      ARGUS_TORRENT_API_KEY: ${ARGUS_TORRENT_API_KEY:-}
+      BLOFISH_FLARESOLVERR_URL: http://flaresolverr:8191
+      BLOFISH_TORRENT_API_KEY: ${BLOFISH_TORRENT_API_KEY:-}
+      BLOFISH_MOUNT_URL: http://blofish-mount:9092
     volumes:
-      - ${ARGUS_APPDATA:-/mnt/user/appdata}/argus:/config
-      # read-only: where argus-torrent keeps the API key it created
-      - ${ARGUS_APPDATA:-/mnt/user/appdata}/argus-torrent:/torrent-config:ro
-      - ${ARGUS_DATA:-/mnt/user/data}:/data
+      - ${BLOFISH_APPDATA:-/mnt/user/appdata}/blofish:/config
+      # read-only: where blofish-torrent and blofish-mount keep the API keys they created
+      - ${BLOFISH_APPDATA:-/mnt/user/appdata}/blofish-torrent:/torrent-config:ro
+      - ${BLOFISH_APPDATA:-/mnt/user/appdata}/blofish-mount:/mount-config:ro
+      - ${BLOFISH_DATA:-/mnt/user/data}:/data
+      - ${BLOFISH_SHARES:-/var/lib/docker/blofish-shares}:/shares:rslave
     ports:
       - "7979:7979"
     depends_on:
-      - argus-torrent
-      - flaresolverr
+      blofish-torrent:
+        condition: service_started
+      blofish-mount:
+        condition: service_healthy
+      flaresolverr:
+        condition: service_started
+    restart: unless-stopped
+
+  # Mounts the NFS/SMB shares from Settings → Storage. The only container with mount rights
+  # (SYS_ADMIN); no ports, no web interface, and only Blofish talks to it. Remove it (and the
+  # depends_on entries and /shares volumes above) if you don't use network shares.
+  blofish-mount:
+    image: blofish-mount
+    build:
+      context: .
+      dockerfile: apps/blofish-mount/Dockerfile
+    container_name: blofish-mount
+    cap_add:
+      - SYS_ADMIN
+      - DAC_READ_SEARCH
+    security_opt:
+      - apparmor:unconfined
+    environment:
+      # who owns the files on SMB shares (NFS keeps the server's owners)
+      BLOFISH_PUID: 99
+      BLOFISH_PGID: 100
+    volumes:
+      - ${BLOFISH_APPDATA:-/mnt/user/appdata}/blofish-mount:/config
+      - ${BLOFISH_SHARES:-/var/lib/docker/blofish-shares}:/shares:rshared
     restart: unless-stopped
 
   # Opens pages in a real browser to get past Cloudflare/DDoS-Guard bot checks for built-in indexers.
@@ -64,7 +106,7 @@ services:
   # if you don't need it, or point Settings → General at an existing FlareSolverr.
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:latest
-    container_name: argus-flaresolverr
+    container_name: blofish-flaresolverr
     environment:
       LOG_LEVEL: info
     restart: unless-stopped

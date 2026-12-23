@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/torrent-api", "apps/argus-torrent", "apps/argus-server"]
+members = ["crates/torrent-api", "apps/blofish-torrent", "apps/blofish-server", "apps/blofish-mount"]
 
 [workspace.package]
 version = "0.1.0"

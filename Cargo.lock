@@ -75,69 +75,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "argus-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "argon2",
- "axum",
- "axum-extra 0.10.3",
- "base64 0.23.1",
- "chrono",
- "cookie",
- "dom_query",
- "encoding_rs",
- "fancy-regex",
- "fs4",
- "futures",
- "mime_guess",
- "once_cell",
- "percent-encoding",
- "quick-xml 0.37.5",
- "rand 0.8.8",
- "regex",
- "reqwest 0.12.28",
- "rust-embed",
- "serde",
- "serde_json",
- "serde_yaml",
- "sqlx",
- "thiserror 2.0.21",
- "tokio",
- "torrent-api",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "unicode-normalization",
- "url",
-]
-
-[[package]]
-name = "argus-torrent"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "bytes",
- "chrono",
- "librqbit",
- "librqbit-core",
- "rand 0.8.8",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "subtle",
- "tempfile",
- "tokio",
- "torrent-api",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "url",
-]
-
-[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -455,6 +392,85 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "blofish-mount"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "libc",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "blofish-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "axum",
+ "axum-extra 0.10.3",
+ "base64 0.23.1",
+ "chrono",
+ "cookie",
+ "dom_query",
+ "encoding_rs",
+ "fancy-regex",
+ "fs4",
+ "futures",
+ "mime_guess",
+ "once_cell",
+ "percent-encoding",
+ "quick-xml 0.37.5",
+ "rand 0.8.8",
+ "regex",
+ "reqwest 0.12.28",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "torrent-api",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
+name = "blofish-torrent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "librqbit",
+ "librqbit-core",
+ "rand 0.8.8",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "torrent-api",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "url",
 ]
 
 [[package]]
