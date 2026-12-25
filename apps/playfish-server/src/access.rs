@@ -87,6 +87,29 @@ pub async fn of(db: &SqlitePool, user_id: i64, role: &str) -> sqlx::Result<Acces
     })
 }
 
+/// The limits for whoever is watching: an account's, or a profile's combined with its account's
+/// (a profile is never allowed more than its account).
+pub async fn for_user(db: &SqlitePool, u: &crate::api::User) -> sqlx::Result<Access> {
+    let account = of(db, u.account_id, &u.account_role).await?;
+    if u.main {
+        return Ok(account);
+    }
+    Ok(stricter(&account, &of(db, u.user_id, "user").await?))
+}
+
+/// Both sets of limits at once.
+pub fn stricter(a: &Access, b: &Access) -> Access {
+    let libraries = match (&a.libraries, &b.libraries) {
+        (None, None) => None,
+        (Some(x), None) | (None, Some(x)) => Some(x.clone()),
+        (Some(x), Some(y)) => Some(x.iter().copied().filter(|l| y.contains(l)).collect()),
+    };
+    let unrated_ok = |x: &Access| x.max_level >= 4 || x.allow_unrated;
+    let max_level = a.max_level.min(b.max_level);
+    // (Without an age limit, unrated titles are shown anyway: kept as the default says.)
+    Access { libraries, max_level, allow_unrated: max_level < 4 && unrated_ok(a) && unrated_ok(b), max_quality: a.max_quality.worse(b.max_quality) }
+}
+
 pub async fn save(db: &SqlitePool, user_id: i64, a: &Access) -> sqlx::Result<()> {
     let libs = a.libraries.as_ref().map(|l| serde_json::to_string(l).unwrap_or_else(|_| "[]".into()));
     let quality = serde_json::to_value(a.max_quality).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "original".into());
@@ -182,6 +205,17 @@ mod tests {
         assert_eq!(level("K-7"), Some(2));
         assert_eq!(level("NR"), None);
         assert_eq!(level(""), None);
+    }
+
+    #[test]
+    fn stricter_of_two() {
+        let account = Access { libraries: Some(vec![1, 2, 3]), max_level: 3, allow_unrated: true, max_quality: Quality::P1080 };
+        let kid = Access { libraries: Some(vec![2, 3, 4]), max_level: 2, allow_unrated: false, max_quality: Quality::Original };
+        let s = stricter(&account, &kid);
+        assert_eq!(s.libraries, Some(vec![2, 3]));
+        assert_eq!((s.max_level, s.allow_unrated, s.max_quality), (2, false, Quality::P1080));
+        assert_eq!(stricter(&Access::default(), &Access::default()), Access::default());
+        assert_eq!(stricter(&Access::default(), &kid), kid);
     }
 
     #[test]

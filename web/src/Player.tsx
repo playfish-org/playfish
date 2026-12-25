@@ -62,7 +62,7 @@ export default function Player() {
   const p = saved.data;
   const start = search.get("from") === "0" ? 0 : p && !p.watched && p.position >= RESUME_MIN && p.position < p.duration - RESUME_MIN ? p.position : 0;
   const t: Tracks = tracks.data ?? { duration: 0, audio: [], subtitles: [] };
-  const pr: Prefs = prefs.data ?? { audio_language: null, subtitle_language: null, subtitle_mode: "forced", subtitle_size: "medium", quality: "original", autoplay_next: true };
+  const pr: Prefs = prefs.data ?? { audio_language: null, subtitle_language: null, subtitle_mode: "forced", subtitle_size: "medium", quality: "original", autoplay_next: true, home: null };
   return (
     <Video
       key={`${kind}:${n}`}

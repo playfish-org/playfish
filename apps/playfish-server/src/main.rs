@@ -11,6 +11,7 @@ mod error;
 mod hwaccel;
 mod library;
 mod playing;
+mod profiles;
 mod lists;
 mod state;
 mod static_files;

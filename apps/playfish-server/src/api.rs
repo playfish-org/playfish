@@ -52,36 +52,104 @@ pub fn router() -> Router<AppState> {
         .route("/progress/{kind}/{id}", put(save_progress).get(progress))
         .merge(crate::lists::routes())
         .merge(crate::admin::routes())
+        .merge(crate::profiles::routes())
         .fallback(|| async { AppError::NotFound })
 }
 
 // ------------------------------------------------------------------ who's signed in
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+/// Who's watching: a profile of the Blofish account signed in (its main profile, or another).
+#[derive(Debug, Clone, Serialize)]
 pub struct User {
-    /// The Blofish user id.
+    /// The profile's id: the Blofish user id for the main profile, negative for others. Everything
+    /// kept per person is kept under it.
     pub user_id: i64,
+    /// The profile's name.
     pub username: String,
+    /// admin | user. Profiles other than the main one are always "user".
     pub role: String,
+    /// The Blofish account signed in.
+    pub account_id: i64,
+    pub account_name: String,
+    pub account_role: String,
+    /// Watching as the account's main profile.
+    pub main: bool,
+    pub color: String,
+    /// A profile was picked (or there's only one).
+    #[serde(skip)]
+    pub picked: bool,
 }
 
+/// Signed in, whether or not a profile has been picked (for listing and picking profiles).
+pub struct SignedIn(pub User);
+/// Signed in, watching as a profile.
 pub struct CurrentUser(pub User);
 
-impl FromRequestParts<AppState> for CurrentUser {
+impl FromRequestParts<AppState> for SignedIn {
     type Rejection = AppError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
         let token = jar.get(COOKIE).map(|c| c.value().to_string()).ok_or(AppError::Unauthorized)?;
-        user_for(state, &token).await?.map(CurrentUser).ok_or(AppError::Unauthorized)
+        user_for(state, &token).await?.map(SignedIn).ok_or(AppError::Unauthorized)
     }
 }
 
+impl FromRequestParts<AppState> for CurrentUser {
+    type Rejection = AppError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let SignedIn(u) = SignedIn::from_request_parts(parts, state).await?;
+        if !u.picked {
+            return Err(AppError::BadRequest("pick a profile first".into()));
+        }
+        Ok(CurrentUser(u))
+    }
+}
+
+pub async fn session_token(jar: &CookieJar) -> Option<String> {
+    jar.get(COOKIE).map(|c| c.value().to_string())
+}
+
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    user_id: i64,
+    username: String,
+    role: String,
+    profile_id: Option<i64>,
+    profile_name: Option<String>,
+    color: Option<String>,
+    others: bool,
+}
+
 async fn user_for(state: &AppState, token: &str) -> AppResult<Option<User>> {
-    Ok(sqlx::query_as("SELECT user_id, username, role FROM sessions WHERE token = ? AND expires_at > ?")
-        .bind(token)
-        .bind(db::now())
-        .fetch_optional(&state.db)
-        .await?)
+    let row: Option<SessionRow> = sqlx::query_as(
+        "SELECT s.user_id, s.username, s.role, s.profile_id, p.name AS profile_name, p.color,
+                EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = s.user_id AND o.id != s.user_id) AS others
+         FROM sessions s LEFT JOIN profiles p ON p.id = s.profile_id AND p.account_id = s.user_id
+         WHERE s.token = ? AND s.expires_at > ?",
+    )
+    .bind(token)
+    .bind(db::now())
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(r) = row else { return Ok(None) };
+    let main = User {
+        user_id: r.user_id,
+        username: r.username.clone(),
+        role: r.role.clone(),
+        account_id: r.user_id,
+        account_name: r.username.clone(),
+        account_role: r.role.clone(),
+        main: true,
+        color: "#3cc8c0".into(),
+        // With no other profiles there's nothing to pick.
+        picked: !r.others,
+    };
+    Ok(Some(match (r.profile_id, r.profile_name) {
+        (Some(id), Some(name)) if id == r.user_id => User { username: name, color: r.color.unwrap_or(main.color.clone()), picked: true, ..main },
+        (Some(id), Some(name)) => User { user_id: id, username: name, role: "user".into(), main: false, color: r.color.unwrap_or(main.color.clone()), picked: true, ..main },
+        // Not picked yet, or the profile was deleted.
+        _ => main,
+    }))
 }
 
 async fn session_cookie(state: &AppState, u: &BlofishUser) -> AppResult<Cookie<'static>> {
@@ -110,6 +178,8 @@ struct Status {
     /// Connected to a Blofish.
     configured: bool,
     user: Option<User>,
+    /// Signed in, but a profile has to be picked first ("Who's watching?").
+    needs_profile: bool,
     /// Blofish's address (or the one setup suggests).
     blofish_url: String,
     /// The library copy: when it was last brought up to date, and why not, if it failed.
@@ -129,6 +199,7 @@ async fn status(State(s): State<AppState>, jar: CookieJar) -> AppResult<Json<Sta
         blofish_url: client.map(|c| c.base().to_string()).or_else(|| crate::env("BLOFISH_URL")).unwrap_or_else(|| DEFAULT_BLOFISH_URL.into()),
         library_updated_at: lib.updated_at.clone(),
         library_error: lib.error.clone(),
+        needs_profile: user.as_ref().is_some_and(|u| !u.picked),
         user,
     }))
 }
@@ -168,7 +239,22 @@ async fn setup(State(s): State<AppState>, jar: CookieJar, Json(b): Json<Setup>) 
     tracing::info!("connected to Blofish at {} (by {})", b.blofish_url.trim(), user.username);
     crate::access::seen(&s.db, user.id, &user.username, &user.role).await?;
     let c = session_cookie(&s, &user).await?;
-    Ok((jar.add(c), Json(User { user_id: user.id, username: user.username, role: user.role })))
+    Ok((jar.add(c), Json(signed_in(&user))))
+}
+
+/// The answer to a sign-in (the main profile; the web app asks for the status next).
+fn signed_in(u: &BlofishUser) -> User {
+    User {
+        user_id: u.id,
+        username: u.username.clone(),
+        role: u.role.clone(),
+        account_id: u.id,
+        account_name: u.username.clone(),
+        account_role: u.role.clone(),
+        main: true,
+        color: "#3cc8c0".into(),
+        picked: false,
+    }
 }
 
 #[derive(Deserialize)]
@@ -183,7 +269,7 @@ async fn login(State(s): State<AppState>, jar: CookieJar, Json(b): Json<Credenti
     let user = client.login(&b.username, &b.password).await?.ok_or_else(|| bad("wrong username or password"))?;
     crate::access::seen(&s.db, user.id, &user.username, &user.role).await?;
     let c = session_cookie(&s, &user).await?;
-    Ok((jar.add(c), Json(User { user_id: user.id, username: user.username, role: user.role })))
+    Ok((jar.add(c), Json(signed_in(&user))))
 }
 
 async fn logout(State(s): State<AppState>, jar: CookieJar) -> AppResult<(CookieJar, StatusCode)> {
@@ -203,7 +289,7 @@ pub struct Guard {
 
 impl Guard {
     pub async fn of(s: &AppState, u: &User) -> AppResult<Guard> {
-        Ok(Guard { access: crate::access::of(&s.db, u.user_id, &u.role).await?, snap: s.snapshot().await })
+        Ok(Guard { access: crate::access::for_user(&s.db, u).await?, snap: s.snapshot().await })
     }
     fn view(&self) -> crate::access::View<'_> {
         crate::access::View::new(&self.access, &self.snap)
@@ -534,7 +620,7 @@ async fn playback(
     s.playing.check_not_stopped(u.user_id, &kind, id)?;
     let probe = probe_of(&path).await?;
     // Never better than the person's own limit.
-    let access = crate::access::of(&s.db, u.user_id, &u.role).await?;
+    let access = crate::access::for_user(&s.db, &u).await?;
     let mut choice = b.choice.clone();
     choice.quality = choice.quality.worse(access.max_quality);
     let mut plan = crate::transcode::plan(&probe, &path, &b.caps, &choice);
@@ -630,7 +716,18 @@ struct Prefs {
     subtitle_size: String,
     quality: crate::transcode::Quality,
     autoplay_next: bool,
+    /// Home's shelves, in order (None: the standard ones).
+    home: Option<Vec<Shelf>>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Shelf {
+    id: String,
+    shown: bool,
+}
+
+/// The shelves Home can show.
+const SHELVES: &[&str] = &["continue", "next_up", "watchlist", "recent_movies", "recent_series", "recent_music", "top_rated", "playlists", "unseen"];
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -641,6 +738,7 @@ impl Default for Prefs {
             subtitle_size: "medium".into(),
             quality: crate::transcode::Quality::Original,
             autoplay_next: true,
+            home: None,
         }
     }
 }
@@ -653,6 +751,11 @@ async fn get_prefs(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> Ap
 async fn put_prefs(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<Prefs>) -> AppResult<Json<Prefs>> {
     if !["off", "forced", "foreign", "always"].contains(&b.subtitle_mode.as_str()) || !["small", "medium", "large"].contains(&b.subtitle_size.as_str()) {
         return Err(bad("unknown subtitle mode or size"));
+    }
+    if let Some(home) = &b.home
+        && home.iter().any(|x| !SHELVES.contains(&x.id.as_str()))
+    {
+        return Err(bad("unknown Home shelf"));
     }
     sqlx::query("INSERT INTO prefs (user_id, prefs, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET prefs = excluded.prefs, updated_at = excluded.updated_at")
         .bind(u.user_id)

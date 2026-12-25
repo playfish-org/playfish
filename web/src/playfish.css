@@ -198,3 +198,36 @@
 .pf-stream-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pf-stream-bar { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin: 4px 0 0; }
 .pf-stream-bar > div { height: 100%; background: var(--accent); }
+
+/* Phase 4: profiles */
+.pf-avatar { display: inline-grid; place-items: center; flex: none; border-radius: 50%; color: #fff; font-weight: 700; text-shadow: 0 1px 2px rgb(0 0 0 / 0.3); }
+.sidebar-foot .pf-pop { width: 100%; }
+.pf-whoami { display: flex; gap: 10px; align-items: center; width: 100%; padding: 6px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pf-whoami:hover { background: rgb(255 255 255 / 0.05); }
+.pf-whoami > span:last-child { display: grid; min-width: 0; }
+.sidebar-foot .pf-pop-menu { top: auto; bottom: calc(100% + 6px); left: 0; right: 0; }
+.pf-picker { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 24px; padding: 40px 20px; text-align: center; }
+.pf-picker h1 { margin: 0; font-size: clamp(26px, 4vw, 40px); }
+.pf-picker-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; max-width: 760px; }
+.pf-picker-one { display: grid; justify-items: center; gap: 10px; padding: 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 16px; cursor: pointer; }
+.pf-picker-one .pf-avatar { border-radius: 18px; transition: transform 0.15s, box-shadow 0.15s; }
+.pf-picker-one:hover, .pf-picker-one:focus-visible { color: var(--text, #fff); }
+.pf-picker-one:hover .pf-avatar, .pf-picker-one:focus-visible .pf-avatar { transform: scale(1.06); box-shadow: 0 0 0 3px #fff; }
+.pf-pin { display: grid; justify-items: center; gap: 14px; }
+.pf-pin h2 { margin: 0; }
+.pf-pin-dots { display: flex; gap: 14px; }
+.pf-pin-dots span { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); }
+.pf-pin-dots span.on { background: var(--accent); border-color: var(--accent); }
+.pf-pin-keys { display: grid; grid-template-columns: repeat(3, 72px); gap: 10px; }
+.pf-pin-keys button { height: 56px; border-radius: 12px; border: 1px solid var(--border); background: rgb(255 255 255 / 0.04); color: inherit; font: inherit; font-size: 20px; cursor: pointer; }
+.pf-pin-keys button:hover { background: rgb(255 255 255 / 0.09); }
+.pf-profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.pf-profile { display: flex; gap: 14px; align-items: center; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.pf-profile:hover { border-color: var(--accent); }
+.pf-profile-main { display: grid; gap: 2px; }
+.pf-colors { display: flex; gap: 8px; margin: 4px 0 12px; }
+.pf-colors button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.pf-colors button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.pf-home-head { display: flex; justify-content: flex-end; margin-bottom: -8px; }
+.pf-shelf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pf-shelf-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }

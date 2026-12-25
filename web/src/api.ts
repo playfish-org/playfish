@@ -31,13 +31,19 @@ async function request<R>(method: string, path: string, body?: unknown): Promise
 
 const get = <R>(path: string) => request<R>("GET", path);
 
-export interface User { user_id: number; username: string; role: "admin" | "user" }
+/** Who's watching: a profile (the account's main one, or another) of the Blofish account signed in. */
+export interface User {
+  user_id: number; username: string; role: "admin" | "user";
+  account_id: number; account_name: string; account_role: "admin" | "user";
+  main: boolean; color: string;
+}
 export interface Status {
   configured: boolean;
   user: User | null;
   blofish_url: string;
   library_updated_at: string | null;
   library_error: string | null;
+  needs_profile: boolean;   // signed in, but "Who's watching?" first
 }
 export type PlayKind = "movie" | "episode" | "track";
 export interface Progress {
@@ -98,7 +104,10 @@ export interface Prefs {
   subtitle_size: "small" | "medium" | "large";
   quality: Quality;
   autoplay_next: boolean;
+  home: HomeShelf[] | null;   // Home's shelves in order (null: the standard ones)
 }
+export type ShelfId = "continue" | "next_up" | "watchlist" | "recent_movies" | "recent_series" | "recent_music" | "top_rated" | "playlists" | "unseen";
+export interface HomeShelf { id: ShelfId; shown: boolean }
 /** What's picked in the player: a sound track, subtitles (a track id), a quality. */
 export interface Choice { audio: number | null; subtitle: string | null; quality: Quality }
 
@@ -129,6 +138,9 @@ export interface NowPlaying {
   streams: Stream[];
   server: { load: [number, number, number]; cpus: number; conversions: number; max_conversions: number; converting_on: string };
 }
+
+export interface Profile { id: number; name: string; color: string; has_pin: boolean; main: boolean; access: Access }
+export interface NextUp { series_id: number; series_title: string; poster_url: string | null; episode: Episode }
 
 export const api = {
   status: () => get<Status>("/status"),
@@ -162,6 +174,12 @@ export const api = {
   addToPlaylist: (id: number, items: NewEntry[]) => request<PlaylistDetail>("POST", `/playlists/${id}/items`, { items }),
   removeFromPlaylist: (id: number, entry: number) => request<PlaylistDetail>("DELETE", `/playlists/${id}/items/${entry}`),
   reorderPlaylist: (id: number, entries: number[]) => request<PlaylistDetail>("PUT", `/playlists/${id}/order`, { entries }),
+  profiles: () => get<Profile[]>("/profiles"),
+  createProfile: (name: string, access: Access | null) => request<Profile[]>("POST", "/profiles", { name, access }),
+  updateProfile: (id: number, b: { name?: string; color?: string; pin?: string; access?: Access }) => request<Profile[]>("PUT", `/profiles/${id}`, b),
+  deleteProfile: (id: number) => request<Profile[]>("DELETE", `/profiles/${id}`),
+  switchProfile: (id: number, pin: string) => request<void>("POST", `/profiles/${id}/switch`, { pin }),
+  nextUp: () => get<NextUp[]>("/next-up"),
   continueWatching: () => get<Progress[]>("/progress"),
   allProgress: () => get<Progress[]>("/progress/all"),
   progress: (kind: PlayKind, id: number) => get<Progress | null>(`/progress/${kind}/${id}`),

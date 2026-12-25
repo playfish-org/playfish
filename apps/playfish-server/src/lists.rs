@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/playlists/{id}/items", post(add_items))
         .route("/playlists/{id}/items/{item}", delete(remove_item))
         .route("/playlists/{id}/order", put(reorder))
+        .route("/next-up", get(next_up))
 }
 
 const PLAYED: &[&str] = &["movie", "episode", "track"];
@@ -366,9 +367,120 @@ async fn reorder(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id
     detail(&s, u.user_id, id).await.map(Json)
 }
 
+// ------------------------------------------------------------------ next up
+
+#[derive(Serialize)]
+struct NextUp {
+    series_id: i64,
+    series_title: String,
+    poster_url: Option<String>,
+    episode: blofish_model::Episode,
+}
+
+#[derive(sqlx::FromRow)]
+struct Touched {
+    item_id: i64,
+    series_id: Option<i64>,
+    watched: bool,
+    position: f64,
+    updated_at: String,
+}
+
+/// The episode after the last one finished, in each series someone is partway through (most
+/// recently watched first; series with an episode half-watched are in Continue watching instead).
+fn next_episode(detail: &blofish_model::SeriesDetail, touched: &[&Touched]) -> Option<blofish_model::Episode> {
+    let mut eps: Vec<&blofish_model::Episode> = detail.seasons.iter().flat_map(|s| &s.episodes).filter(|e| e.file.is_some() && e.season > 0).collect();
+    eps.sort_by_key(|e| (e.season, e.episode));
+    let last = touched.iter().max_by(|a, b| a.updated_at.cmp(&b.updated_at))?;
+    if !last.watched && last.position >= 30.0 {
+        return None;
+    }
+    let watched: std::collections::HashSet<i64> = touched.iter().filter(|t| t.watched).map(|t| t.item_id).collect();
+    let at = eps.iter().position(|e| e.id == last.item_id)?;
+    eps.into_iter().skip(at + 1).find(|e| !watched.contains(&e.id)).cloned()
+}
+
+async fn next_up(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<NextUp>>> {
+    let touched: Vec<Touched> = sqlx::query_as("SELECT item_id, series_id, watched, position, updated_at FROM progress WHERE user_id = ? AND kind = 'episode' AND series_id IS NOT NULL")
+        .bind(u.user_id)
+        .fetch_all(&s.db)
+        .await?;
+    let mut by_series: std::collections::HashMap<i64, Vec<&Touched>> = std::collections::HashMap::new();
+    for t in &touched {
+        by_series.entry(t.series_id.unwrap_or(0)).or_default().push(t);
+    }
+    let mut recent: Vec<(i64, String)> = by_series.iter().map(|(id, ts)| (*id, ts.iter().map(|t| t.updated_at.clone()).max().unwrap_or_default())).collect();
+    recent.sort_by(|a, b| b.1.cmp(&a.1));
+    recent.truncate(15);
+    let guard = crate::api::Guard::of(&s, &u).await?;
+    let client = s.client().await?;
+    let mut jobs = tokio::task::JoinSet::new();
+    for (id, _) in recent.iter().filter(|(id, _)| guard.series(*id).is_ok()) {
+        let (c, id) = (client.clone(), *id);
+        jobs.spawn(async move { (id, c.series_detail(id).await) });
+    }
+    let mut details = std::collections::HashMap::new();
+    while let Some(Ok((id, r))) = jobs.join_next().await {
+        if let Ok(d) = r {
+            details.insert(id, d);
+        }
+    }
+    let mut out = vec![];
+    for (id, _) in &recent {
+        let (Some(d), Some(ts)) = (details.get(id), by_series.get(id)) else { continue };
+        if let Some(e) = next_episode(d, ts) {
+            out.push(NextUp { series_id: *id, series_title: d.series.title.clone(), poster_url: d.series.poster_url.clone(), episode: e });
+        }
+    }
+    Ok(Json(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ep(id: i64, season: i64, episode: i64) -> blofish_model::Episode {
+        blofish_model::Episode {
+            id,
+            series_id: 1,
+            season,
+            episode,
+            title: String::new(),
+            air_date: None,
+            overview: String::new(),
+            monitored: true,
+            status: blofish_model::EpisodeStatus::Downloaded,
+            file: Some(blofish_model::MediaFile { path: String::new(), size: 0, quality: blofish_model::Quality { id: String::new(), name: String::new(), resolution: 0, source: String::new(), rank: 0, kind: blofish_model::QualityKind::Video }, imported_at: String::new() }),
+        }
+    }
+
+    fn touched(item_id: i64, watched: bool, position: f64, at: &str) -> Touched {
+        Touched { item_id, series_id: Some(1), watched, position, updated_at: at.into() }
+    }
+
+    #[test]
+    fn next_episodes() {
+        let d: blofish_model::SeriesDetail = serde_json::from_value(serde_json::json!({
+            "id": 1, "tmdb_id": 1, "title": "S", "year": null, "overview": "", "poster_url": null, "backdrop_url": null, "status": "ended",
+            "monitored": true, "quality_profile_id": 1, "root_folder_id": 1, "path": "", "episode_count": 4, "episode_file_count": 4,
+            "added_at": "", "genres": [], "language": null, "certification": null, "size_on_disk": 0, "seasons": []
+        }))
+        .unwrap();
+        let mut d = d;
+        d.seasons = vec![blofish_model::SeasonGroup { season: 1, monitored: true, episodes: vec![ep(11, 1, 1), ep(12, 1, 2), ep(13, 1, 3)] }, blofish_model::SeasonGroup { season: 2, monitored: true, episodes: vec![ep(21, 2, 1)] }];
+        let a = touched(11, true, 0.0, "1");
+        let b = touched(12, true, 0.0, "2");
+        assert_eq!(next_episode(&d, &[&a, &b]).map(|e| e.id), Some(13));
+        // Half-way through one: that's Continue watching.
+        let c = touched(13, false, 300.0, "3");
+        assert!(next_episode(&d, &[&a, &b, &c]).is_none());
+        // Watched 13 earlier too: on to the next season.
+        let c2 = touched(13, true, 0.0, "1");
+        assert_eq!(next_episode(&d, &[&a, &b, &c2]).map(|e| e.id), Some(21));
+        // The last one watched: nothing next.
+        let last = touched(21, true, 0.0, "9");
+        assert!(next_episode(&d, &[&last]).is_none());
+    }
 
     #[test]
     fn what_fits_where() {

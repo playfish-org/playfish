@@ -15,6 +15,8 @@ import SettingsPage from "./SettingsPage";
 import PreferencesPage from "./PreferencesPage";
 import { PlaylistPage, PlaylistsPage, WatchlistPage } from "./ListsPages";
 import { NowPlayingPage, UsersPage } from "./AdminPages";
+import { Avatar, ProfilePicker, ProfilesPage } from "./Profiles";
+import { Popover } from "./actions";
 import { PlayfishMark, playable, STATUS_KEY } from "./shared";
 
 export default function App() {
@@ -24,8 +26,10 @@ export default function App() {
   const s = status.data;
   if (!s.configured) return <Setup suggestedUrl={s.blofish_url} />;
   if (!s.user) return <Login />;
+  if (s.needs_profile) return <ProfilePicker />;
   return (
     <Routes>
+      <Route path="/who" element={<ProfilePicker />} />
       <Route path="/play/:kind/:id" element={<Player />} />
       <Route element={<Layout user={s.user} />}>
         <Route index element={<Home />} />
@@ -35,6 +39,7 @@ export default function App() {
         <Route path="/artist/:id" element={<ArtistPage />} />
         <Route path="/album/:id" element={<AlbumPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
+        {s.user.main && <Route path="/profiles" element={<ProfilesPage />} />}
         <Route path="/watchlist" element={<WatchlistPage />} />
         <Route path="/playlists" element={<PlaylistsPage />} />
         <Route path="/playlist/:id" element={<PlaylistPage />} />
@@ -137,16 +142,33 @@ function Layout({ user }: { user: User }) {
           )}
         </div>
         <div className="sidebar-foot">
-          <div className="whoami">
-            <span className="avatar">{user.username.slice(0, 1).toUpperCase()}</span>
-            <div>
-              <div className="whoami-name">{user.username}</div>
-              <div className="muted small">{user.role}</div>
-            </div>
-          </div>
-          <button className="icon-btn" onClick={() => void signOut()} title="Sign out" aria-label="Sign out">
-            {Icons.logout}
-          </button>
+          <Popover
+            className="pf-whoami"
+            title="Profiles and signing out"
+            label={
+              <>
+                <Avatar name={user.username} color={user.color} size={32} />
+                <span>
+                  <span className="whoami-name">{user.username}</span>
+                  <span className="muted small">{user.main ? user.account_role : `on ${user.account_name}'s account`}</span>
+                </span>
+              </>
+            }
+          >
+            {(close) => (
+              <>
+                <NavLink to="/who" onClick={close}>
+                  Switch profile
+                </NavLink>
+                {user.main && (
+                  <NavLink to="/profiles" onClick={close}>
+                    Manage profiles
+                  </NavLink>
+                )}
+                <button onClick={() => void signOut()}>Sign out</button>
+              </>
+            )}
+          </Popover>
         </div>
       </nav>
       <main className="content">
