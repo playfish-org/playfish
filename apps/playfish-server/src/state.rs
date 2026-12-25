@@ -26,7 +26,33 @@ pub struct Inner {
     pub transcodes: Arc<crate::transcode::Sessions>,
     /// GPUs for converting video: the admin's choice and what the test found.
     pub gpu: RwLock<GpuState>,
+    /// The admin's settings for converting.
+    transcoder: RwLock<Transcoder>,
+    /// Who is watching what.
+    pub playing: crate::playing::Playing,
 }
+
+/// How Playfish converts (setting "transcoder").
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Transcoder {
+    /// Video conversions at once (0: no limit). Repackaging doesn't count.
+    pub max_conversions: u32,
+    /// x264's preset on the CPU: ultrafast … medium (slower is smaller and better).
+    pub preset: String,
+    /// x264's quality: lower is better and bigger (18 to 28).
+    pub crf: u32,
+    /// How far ahead of the viewer ffmpeg converts before pausing, in minutes.
+    pub ahead_minutes: u32,
+}
+
+impl Default for Transcoder {
+    fn default() -> Self {
+        Transcoder { max_conversions: 0, preset: "veryfast".into(), crf: 21, ahead_minutes: 3 }
+    }
+}
+
+pub const PRESETS: &[&str] = &["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"];
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct GpuState {
@@ -59,6 +85,7 @@ impl AppState {
             device: db::setting(&db, "transcode_hw_device").await?.filter(|d| !d.is_empty()),
             ..Default::default()
         };
+        let transcoder: Transcoder = db::setting(&db, "transcoder").await?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
         let path_map = crate::env("PATH_MAP").and_then(|m| m.split_once('=').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())));
         Ok(AppState(Arc::new(Inner {
             db,
@@ -70,10 +97,13 @@ impl AppState {
             transcodes: {
                 let dir = crate::env("TRANSCODE_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("playfish-transcode"));
                 let t = Arc::new(crate::transcode::Sessions::new(dir));
+                t.set_ahead_minutes(transcoder.ahead_minutes);
                 t.supervise();
                 t
             },
             gpu: RwLock::new(gpu),
+            transcoder: RwLock::new(transcoder),
+            playing: Default::default(),
         })))
     }
 
@@ -108,6 +138,17 @@ impl AppState {
             }
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
         }
+    }
+
+    pub async fn transcoder(&self) -> Transcoder {
+        self.transcoder.read().await.clone()
+    }
+
+    pub async fn set_transcoder(&self, t: Transcoder) -> anyhow::Result<()> {
+        db::set_setting(&self.db, "transcoder", &serde_json::to_string(&t)?).await?;
+        self.transcodes.set_ahead_minutes(t.ahead_minutes);
+        *self.transcoder.write().await = t;
+        Ok(())
     }
 
     /// The GPU to convert video on, if any.

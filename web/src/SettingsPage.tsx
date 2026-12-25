@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Badge, Button, ErrorState, Loading, PageHeader } from "../src/components/ui";
 import { errorMessage, formatRelative } from "../src/lib/format";
 import { api, type GpuMode, type GpuSettings } from "./api";
+import { TranscoderPanel } from "./AdminPages";
 
 const MODES: [GpuMode, string, string][] = [
   ["auto", "Automatic", "The first GPU that works: NVIDIA, then Intel or AMD. The CPU when there's none."],
@@ -36,6 +37,7 @@ export default function SettingsPage() {
   return (
     <div className="page">
       <PageHeader title="Settings" />
+      <TranscoderPanel />
       <section className="panel">
         <div className="panel-head">
           <h3>Converting video</h3>

@@ -44,7 +44,7 @@ export interface Progress {
   kind: PlayKind; item_id: number; position: number; duration: number; watched: boolean;
   title: string; subtitle: string; poster_url: string | null; series_id: number | null; updated_at: string;
 }
-export interface SaveProgress { position: number; duration: number; title?: string; subtitle?: string; poster_url?: string | null; series_id?: number | null }
+export interface SaveProgress { position: number; duration: number; paused?: boolean; title?: string; subtitle?: string; poster_url?: string | null; series_id?: number | null }
 
 /** What the browser can decode, for Playfish to decide what to convert. */
 export interface Caps { h264: boolean; hevc: boolean; vp9: boolean; av1: boolean; ac3: boolean; eac3: boolean; flac: boolean; opus: boolean }
@@ -115,6 +115,21 @@ export interface Playlist { id: number; name: string; kind: "video" | "music"; i
 export interface PlaylistDetail extends Playlist { entries: PlaylistEntry[] }
 export type NewEntry = Omit<PlaylistEntry, "id">;
 
+export interface Access { libraries: number[] | null; max_level: 1 | 2 | 3 | 4; allow_unrated: boolean; max_quality: Quality }
+export interface Person { user_id: number; username: string; role: "admin" | "user"; first_seen: string; last_seen: string; access: Access }
+export interface Transcoder { max_conversions: number; preset: string; crf: number; ahead_minutes: number }
+export interface Stream {
+  key: string; user_id: number; username: string; kind: PlayKind; item_id: number;
+  title: string; subtitle: string; poster_url: string | null;
+  position: number; duration: number; paused: boolean;
+  mode: "direct" | "repackage" | "convert"; summary: string; session: string | null;
+  client: string; address: string; started_at: string;
+}
+export interface NowPlaying {
+  streams: Stream[];
+  server: { load: [number, number, number]; cpus: number; conversions: number; max_conversions: number; converting_on: string };
+}
+
 export const api = {
   status: () => get<Status>("/status"),
   setup: (b: { blofish_url: string; api_key: string; username: string; password: string }) => request<User>("POST", "/setup", b),
@@ -160,7 +175,13 @@ export const api = {
   prefs: () => get<Prefs>("/prefs"),
   setPrefs: (p: Prefs) => request<Prefs>("PUT", "/prefs", p),
   stopHls: (session: string) => fetch(`/api/hls/${session}`, { method: "DELETE", credentials: "include", keepalive: true }).catch(() => undefined),
-  saveProgress: (kind: PlayKind, id: number, b: SaveProgress) => request<void>("PUT", `/progress/${kind}/${id}`, b),
+  saveProgress: (kind: PlayKind, id: number, b: SaveProgress) => request<{ stopped: string | null }>("PUT", `/progress/${kind}/${id}`, b),
+  people: () => get<Person[]>("/admin/users"),
+  setAccess: (id: number, a: Access) => request<Access>("PUT", `/admin/users/${id}/access`, a),
+  transcoder: () => get<Transcoder>("/admin/transcoder"),
+  setTranscoder: (t: Transcoder) => request<Transcoder>("PUT", "/admin/transcoder", t),
+  nowPlaying: () => get<NowPlaying>("/admin/playing"),
+  stopStream: (key: string) => request<NowPlaying>("POST", `/admin/playing/${encodeURIComponent(key)}/stop`),
 };
 
 export const streamUrl = {

@@ -14,6 +14,7 @@ import Player from "./Player";
 import SettingsPage from "./SettingsPage";
 import PreferencesPage from "./PreferencesPage";
 import { PlaylistPage, PlaylistsPage, WatchlistPage } from "./ListsPages";
+import { NowPlayingPage, UsersPage } from "./AdminPages";
 import { PlayfishMark, playable, STATUS_KEY } from "./shared";
 
 export default function App() {
@@ -38,11 +39,23 @@ export default function App() {
         <Route path="/playlists" element={<PlaylistsPage />} />
         <Route path="/playlist/:id" element={<PlaylistPage />} />
         {s.user.role === "admin" && <Route path="/settings" element={<SettingsPage />} />}
+        {s.user.role === "admin" && <Route path="/admin/users" element={<UsersPage />} />}
+        {s.user.role === "admin" && <Route path="/admin/playing" element={<NowPlayingPage />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );
 }
+
+/** Preferences' icon: sliders. */
+const SLIDERS = (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+    <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+    <circle cx="16" cy="6" r="2" />
+    <circle cx="10" cy="12" r="2" />
+    <circle cx="18" cy="18" r="2" />
+  </svg>
+);
 
 const KIND_ICON: Record<string, ReactNode> = { movie: Icons.movies, tv: Icons.tv, music: Icons.music };
 
@@ -101,13 +114,21 @@ function Layout({ user }: { user: User }) {
               <span>Playlists</span>
             </NavLink>
             <NavLink to="/preferences" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
-              {Icons.user}
+              {SLIDERS}
               <span>Preferences</span>
             </NavLink>
           </div>
           {user.role === "admin" && (
             <div className="nav-section">
               <div className="nav-title">Admin</div>
+              <NavLink to="/admin/playing" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+                {Icons.pulse}
+                <span>Now playing</span>
+              </NavLink>
+              <NavLink to="/admin/users" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+                {Icons.user}
+                <span>Users</span>
+              </NavLink>
               <NavLink to="/settings" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
                 {Icons.settings}
                 <span>Settings</span>

@@ -196,7 +196,11 @@ function Video({
       if (position < 1) return;
       lastSave.current = Date.now();
       try {
-        await api.saveProgress(kind, id, { ...metaRef.current, position, duration: i.duration });
+        const r = await api.saveProgress(kind, id, { ...metaRef.current, position, duration: i.duration, paused: v.paused });
+        if (r?.stopped && !leaving) {
+          v.pause();
+          setError(`${r.stopped}. You can start it again later.`);
+        }
       } finally {
         if (leaving) void qc.invalidateQueries({ queryKey: ["progress"] });
       }

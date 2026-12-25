@@ -188,3 +188,13 @@
 .pf-pl-main strong, .pf-pl-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-pl-tools { display: flex; gap: 2px; padding-right: 8px; }
 .shelf-head h2 a { color: inherit; text-decoration: none; }
+
+/* Phase 3: admin */
+.pf-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 16px; margin-bottom: 8px; }
+.pf-streams { display: grid; gap: 12px; }
+.pf-stream { display: flex; gap: 16px; align-items: flex-start; }
+.pf-stream-poster { width: 70px; flex: none; border-radius: 6px; }
+.pf-stream-main { flex: 1; display: grid; gap: 4px; min-width: 0; }
+.pf-stream-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pf-stream-bar { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin: 4px 0 0; }
+.pf-stream-bar > div { height: 100%; background: var(--accent); }

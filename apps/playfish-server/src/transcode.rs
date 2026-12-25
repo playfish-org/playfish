@@ -248,6 +248,11 @@ pub struct Plan {
     /// …and this many kbit/s.
     #[serde(skip)]
     pub max_kbps: u32,
+    /// x264's speed preset and quality (CRF) for converting on the CPU.
+    #[serde(skip)]
+    pub preset: String,
+    #[serde(skip)]
+    pub crf: u32,
     /// Said to the viewer: what's being done and why.
     pub summary: String,
 }
@@ -273,6 +278,14 @@ pub enum Quality {
 }
 
 impl Quality {
+    const ORDER: [Quality; 7] = [Quality::Original, Quality::P1080High, Quality::P1080, Quality::P1080Low, Quality::P720, Quality::P720Low, Quality::P480];
+
+    /// The lower of two qualities (for a person's limit).
+    pub fn worse(self, other: Quality) -> Quality {
+        let rank = |q: Quality| Self::ORDER.iter().position(|x| *x == q).unwrap_or(0);
+        if rank(other) > rank(self) { other } else { self }
+    }
+
     /// (width, kbit/s), None for the original.
     pub fn cap(self) -> Option<(u32, u32)> {
         match self {
@@ -403,7 +416,7 @@ pub fn plan(p: &Probe, path: &Path, caps: &Caps, choice: &Choice) -> Plan {
         }
         s
     };
-    Plan { direct, video, audio: audio_mode, audio_index: audio.map(|a| a.index), burn, text_sub, max_width, max_kbps, summary }
+    Plan { direct, video, audio: audio_mode, audio_index: audio.map(|a| a.index), burn, text_sub, max_width, max_kbps, preset: "veryfast".into(), crf: 21, summary }
 }
 
 /// "1080", "720", "480" for a width.
@@ -474,9 +487,9 @@ pub fn ffmpeg_args(input: &Path, probe: &Probe, plan: &Plan, start: f64, dir: &P
                     s("-c:v"),
                     s("libx264"),
                     s("-preset"),
-                    s("veryfast"),
+                    plan.preset.clone(),
                     s("-crf"),
-                    s("21"),
+                    plan.crf.to_string(),
                     s("-maxrate"),
                     format!("{}k", plan.max_kbps),
                     s("-bufsize"),
@@ -550,6 +563,8 @@ pub struct Session {
     /// The highest segment asked for.
     wanted: AtomicI64,
     paused: AtomicBool,
+    /// It converts video (the heavy kind: counted against the limit).
+    pub converts_video: bool,
 }
 
 impl Session {
@@ -617,13 +632,25 @@ impl Session {
 pub struct Sessions {
     root: PathBuf,
     map: Mutex<HashMap<String, Arc<Session>>>,
+    /// ffmpeg pauses this many segments ahead of the viewer (resumes at half).
+    ahead: AtomicI64,
 }
 
 impl Sessions {
     pub fn new(root: PathBuf) -> Self {
         // Left from before a restart.
         let _ = std::fs::remove_dir_all(&root);
-        Sessions { root, map: Mutex::new(HashMap::new()) }
+        Sessions { root, map: Mutex::new(HashMap::new()), ahead: AtomicI64::new(AHEAD_PAUSE) }
+    }
+
+    /// How far ahead of the viewer ffmpeg may get, in minutes.
+    pub fn set_ahead_minutes(&self, minutes: u32) {
+        self.ahead.store((i64::from(minutes.max(1)) * 60 / i64::from(SEGMENT)).max(2), Ordering::Relaxed);
+    }
+
+    /// Video conversions running now, leaving out `except` (a person's item being replaced).
+    pub fn converting(&self, except: Option<(i64, &str)>) -> usize {
+        self.map.lock().unwrap().values().filter(|s| s.converts_video && except.is_none_or(|(u, i)| !(s.user_id == u && s.item == i))).count()
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<Session>> {
@@ -662,6 +689,7 @@ impl Sessions {
             last_access: Mutex::new(Instant::now()),
             wanted: AtomicI64::new(0),
             paused: AtomicBool::new(false),
+            converts_video: plan.video == Video::Convert,
         });
         self.map.lock().unwrap().insert(id, s.clone());
         Ok(s)
@@ -691,9 +719,10 @@ impl Sessions {
                     }
                     let ahead = s.ready() - s.wanted.load(Ordering::Relaxed);
                     let paused = s.paused.load(Ordering::Relaxed);
-                    if !paused && ahead > AHEAD_PAUSE {
+                    let limit = me.ahead.load(Ordering::Relaxed);
+                    if !paused && ahead > limit {
                         s.signal(true);
-                    } else if paused && ahead < AHEAD_RESUME {
+                    } else if paused && ahead < limit / 2 {
                         s.signal(false);
                     }
                 }

@@ -3,11 +3,14 @@
 //! their Blofish accounts, streams the files from the same /data Blofish sees, and remembers
 //! where each person is in what they watch.
 
+mod access;
+mod admin;
 mod api;
 mod db;
 mod error;
 mod hwaccel;
 mod library;
+mod playing;
 mod lists;
 mod state;
 mod static_files;
@@ -51,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("bind {bind}"))?;
     tracing::info!("playfish-server {} listening on http://{bind} (config: {})", env!("CARGO_PKG_VERSION"), config_dir.display());
-    axum::serve(listener, app)
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
             let ctrl_c = tokio::signal::ctrl_c();
             let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal");

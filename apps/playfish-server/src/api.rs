@@ -51,6 +51,7 @@ pub fn router() -> Router<AppState> {
         .route("/progress/all", get(all_progress))
         .route("/progress/{kind}/{id}", put(save_progress).get(progress))
         .merge(crate::lists::routes())
+        .merge(crate::admin::routes())
         .fallback(|| async { AppError::NotFound })
 }
 
@@ -165,6 +166,7 @@ async fn setup(State(s): State<AppState>, jar: CookieJar, Json(b): Json<Setup>) 
     client.check().await.map_err(|e| bad(format!("{e:#}")))?;
     s.connect(client, &b.api_key).await.map_err(AppError::Internal)?;
     tracing::info!("connected to Blofish at {} (by {})", b.blofish_url.trim(), user.username);
+    crate::access::seen(&s.db, user.id, &user.username, &user.role).await?;
     let c = session_cookie(&s, &user).await?;
     Ok((jar.add(c), Json(User { user_id: user.id, username: user.username, role: user.role })))
 }
@@ -179,6 +181,7 @@ struct Credentials {
 async fn login(State(s): State<AppState>, jar: CookieJar, Json(b): Json<Credentials>) -> AppResult<(CookieJar, Json<User>)> {
     let client = s.client().await?;
     let user = client.login(&b.username, &b.password).await?.ok_or_else(|| bad("wrong username or password"))?;
+    crate::access::seen(&s.db, user.id, &user.username, &user.role).await?;
     let c = session_cookie(&s, &user).await?;
     Ok((jar.add(c), Json(User { user_id: user.id, username: user.username, role: user.role })))
 }
@@ -192,40 +195,88 @@ async fn logout(State(s): State<AppState>, jar: CookieJar) -> AppResult<(CookieJ
 
 // ------------------------------------------------------------------ the library
 
-async fn libraries(State(s): State<AppState>, _u: CurrentUser) -> Json<Vec<Library>> {
-    Json(s.snapshot().await.libraries.clone())
+/// What the signed-in person may see (see access.rs). What they may not is "not found".
+pub struct Guard {
+    pub access: crate::access::Access,
+    snap: std::sync::Arc<crate::library::Snapshot>,
 }
 
-async fn movies(State(s): State<AppState>, _u: CurrentUser) -> Json<Vec<Movie>> {
-    Json(s.snapshot().await.movies.clone())
+impl Guard {
+    pub async fn of(s: &AppState, u: &User) -> AppResult<Guard> {
+        Ok(Guard { access: crate::access::of(&s.db, u.user_id, &u.role).await?, snap: s.snapshot().await })
+    }
+    fn view(&self) -> crate::access::View<'_> {
+        crate::access::View::new(&self.access, &self.snap)
+    }
+    fn check(ok: bool) -> AppResult<()> {
+        if ok { Ok(()) } else { Err(AppError::NotFound) }
+    }
+    pub fn movie(&self, id: i64) -> AppResult<()> {
+        Self::check(self.access.unlimited() || self.view().movie_ok(&self.snap, id))
+    }
+    pub fn series(&self, id: i64) -> AppResult<()> {
+        Self::check(self.access.unlimited() || self.view().series_ok(&self.snap, id))
+    }
+    pub fn artist(&self, id: i64) -> AppResult<()> {
+        Self::check(self.access.unlimited() || self.view().artist_ok(&self.snap, id))
+    }
 }
 
-async fn series(State(s): State<AppState>, _u: CurrentUser) -> Json<Vec<Series>> {
-    Json(s.snapshot().await.series.clone())
+async fn libraries(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Library>>> {
+    let g = Guard::of(&s, &u).await?;
+    let v = g.view();
+    Ok(Json(g.snap.libraries.iter().filter(|l| v.library_ok(l.id)).cloned().collect()))
 }
 
-async fn artists(State(s): State<AppState>, _u: CurrentUser) -> Json<Vec<Artist>> {
-    Json(s.snapshot().await.artists.clone())
+async fn movies(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Movie>>> {
+    let g = Guard::of(&s, &u).await?;
+    if g.access.unlimited() {
+        return Ok(Json(g.snap.movies.clone()));
+    }
+    let v = g.view();
+    Ok(Json(g.snap.movies.iter().filter(|m| v.title_ok(m.root_folder_id, m.facts.certification.as_deref())).cloned().collect()))
 }
 
-async fn movie(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Movie>> {
+async fn series(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Series>>> {
+    let g = Guard::of(&s, &u).await?;
+    if g.access.unlimited() {
+        return Ok(Json(g.snap.series.clone()));
+    }
+    let v = g.view();
+    Ok(Json(g.snap.series.iter().filter(|x| v.title_ok(x.root_folder_id, x.facts.certification.as_deref())).cloned().collect()))
+}
+
+async fn artists(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Artist>>> {
+    let g = Guard::of(&s, &u).await?;
+    let v = g.view();
+    Ok(Json(g.snap.artists.iter().filter(|a| g.access.unlimited() || v.artist_ok(&g.snap, a.id)).cloned().collect()))
+}
+
+async fn movie(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Movie>> {
+    Guard::of(&s, &u).await?.movie(id)?;
     Ok(Json(s.client().await?.movie(id).await?))
 }
 
-async fn series_detail(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<SeriesDetail>> {
+async fn series_detail(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>) -> AppResult<Json<SeriesDetail>> {
+    Guard::of(&s, &u).await?.series(id)?;
     Ok(Json(s.client().await?.series_detail(id).await?))
 }
 
-async fn episode(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Episode>> {
-    Ok(Json(s.client().await?.episode(id).await?))
+async fn episode(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Episode>> {
+    let e = s.client().await?.episode(id).await?;
+    Guard::of(&s, &u).await?.series(e.series_id)?;
+    Ok(Json(e))
 }
 
-async fn artist(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<ArtistDetail>> {
+async fn artist(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>) -> AppResult<Json<ArtistDetail>> {
+    Guard::of(&s, &u).await?.artist(id)?;
     Ok(Json(s.client().await?.artist(id).await?))
 }
 
-async fn album(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<AlbumDetail>> {
-    Ok(Json(s.client().await?.album(id).await?))
+async fn album(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>) -> AppResult<Json<AlbumDetail>> {
+    let a = s.client().await?.album(id).await?;
+    Guard::of(&s, &u).await?.artist(a.album.artist_id)?;
+    Ok(Json(a))
 }
 
 #[derive(Deserialize)]
@@ -267,20 +318,25 @@ async fn image(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<Image
 
 // ------------------------------------------------------------------ playing
 
-async fn stream_movie(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>, req: Request) -> AppResult<Response> {
+async fn stream_movie(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, req: Request) -> AppResult<Response> {
+    Guard::of(&s, &u).await?.movie(id)?;
+    s.playing.check_not_stopped(u.user_id, "movie", id)?;
     let m = s.client().await?.movie(id).await?;
     let f = m.file.ok_or(AppError::NotFound)?;
     stream::file(&s, &f.path, req).await
 }
 
-async fn stream_episode(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>, req: Request) -> AppResult<Response> {
+async fn stream_episode(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, req: Request) -> AppResult<Response> {
     let e = s.client().await?.episode(id).await?;
+    Guard::of(&s, &u).await?.series(e.series_id)?;
+    s.playing.check_not_stopped(u.user_id, "episode", id)?;
     let f = e.file.ok_or(AppError::NotFound)?;
     stream::file(&s, &f.path, req).await
 }
 
-async fn stream_track(State(s): State<AppState>, _u: CurrentUser, Path((album, track)): Path<(i64, i64)>, req: Request) -> AppResult<Response> {
+async fn stream_track(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((album, track)): Path<(i64, i64)>, req: Request) -> AppResult<Response> {
     let a = s.client().await?.album(album).await?;
+    Guard::of(&s, &u).await?.artist(a.album.artist_id)?;
     let f = a.tracks.into_iter().find(|t| t.id == track).and_then(|t| t.file).ok_or(AppError::NotFound)?;
     stream::file(&s, &f.path, req).await
 }
@@ -298,11 +354,19 @@ struct PlaybackReq {
 }
 
 /// A movie's or an episode's file, as this container sees it, and its direct stream URL.
-async fn media_file(s: &AppState, kind: &str, id: i64) -> AppResult<(std::path::PathBuf, String)> {
+async fn media_file(s: &AppState, u: &User, kind: &str, id: i64) -> AppResult<(std::path::PathBuf, String)> {
     let client = s.client().await?;
+    let guard = Guard::of(s, u).await?;
     let (file, direct_url) = match kind {
-        "movie" => (client.movie(id).await?.file, format!("/api/stream/movie/{id}")),
-        "episode" => (client.episode(id).await?.file, format!("/api/stream/episode/{id}")),
+        "movie" => {
+            guard.movie(id)?;
+            (client.movie(id).await?.file, format!("/api/stream/movie/{id}"))
+        }
+        "episode" => {
+            let e = client.episode(id).await?;
+            guard.series(e.series_id)?;
+            (e.file, format!("/api/stream/episode/{id}"))
+        }
         _ => return Err(AppError::NotFound),
     };
     Ok((s.local_path(&file.ok_or(AppError::NotFound)?.path), direct_url))
@@ -352,8 +416,8 @@ fn lang_label(code: Option<&str>) -> String {
 }
 
 /// The sound tracks and subtitles of a movie or an episode.
-async fn tracks(State(s): State<AppState>, _u: CurrentUser, Path((kind, id)): Path<(String, i64)>) -> AppResult<Json<Tracks>> {
-    let (path, _) = media_file(&s, &kind, id).await?;
+async fn tracks(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>) -> AppResult<Json<Tracks>> {
+    let (path, _) = media_file(&s, &u, &kind, id).await?;
     let probe = probe_of(&path).await?;
     let audio = probe
         .audio
@@ -422,9 +486,9 @@ async fn tracks(State(s): State<AppState>, _u: CurrentUser, Path((kind, id)): Pa
 }
 
 /// A subtitle file beside a movie or an episode, as WebVTT.
-async fn subtitle_file(State(s): State<AppState>, _u: CurrentUser, Path((kind, id, file)): Path<(String, i64, String)>) -> AppResult<Response> {
+async fn subtitle_file(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id, file)): Path<(String, i64, String)>) -> AppResult<Response> {
     let n: usize = file.strip_suffix(".vtt").and_then(|n| n.parse().ok()).ok_or(AppError::NotFound)?;
-    let (path, _) = media_file(&s, &kind, id).await?;
+    let (path, _) = media_file(&s, &u, &kind, id).await?;
     let side = tokio::task::spawn_blocking(move || crate::subtitles::sidecars(&path)).await.map_err(|e| AppError::Internal(e.into()))?;
     let f = side.get(n).ok_or(AppError::NotFound)?;
     let vtt = crate::subtitles::to_vtt(&f.path, None).await.map_err(|e| {
@@ -449,20 +513,67 @@ struct PlaybackInfo {
 
 /// How to play a movie or an episode in this browser, from `start` seconds: as it is, or
 /// through a new conversion.
-async fn playback(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>, Json(b): Json<PlaybackReq>) -> AppResult<Json<PlaybackInfo>> {
-    let (path, direct_url) = media_file(&s, &kind, id).await?;
+/// The device and address a request comes from, for Now playing.
+fn client_of(headers: &axum::http::HeaderMap, addr: std::net::SocketAddr) -> (String, String) {
+    let ua = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let forwarded = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()).map(|v| v.trim().to_string());
+    (crate::playing::client_name(ua), forwarded.unwrap_or_else(|| addr.ip().to_string()))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn playback(
+    State(s): State<AppState>,
+    CurrentUser(u): CurrentUser,
+    Path((kind, id)): Path<(String, i64)>,
+    headers: axum::http::HeaderMap,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    Json(b): Json<PlaybackReq>,
+) -> AppResult<Json<PlaybackInfo>> {
+    let (client, address) = client_of(&headers, addr);
+    let (path, direct_url) = media_file(&s, &u, &kind, id).await?;
+    s.playing.check_not_stopped(u.user_id, &kind, id)?;
     let probe = probe_of(&path).await?;
-    let plan = crate::transcode::plan(&probe, &path, &b.caps, &b.choice);
+    // Never better than the person's own limit.
+    let access = crate::access::of(&s.db, u.user_id, &u.role).await?;
+    let mut choice = b.choice.clone();
+    choice.quality = choice.quality.worse(access.max_quality);
+    let mut plan = crate::transcode::plan(&probe, &path, &b.caps, &choice);
+    let tc = s.transcoder().await;
+    plan.preset = tc.preset.clone();
+    plan.crf = tc.crf;
     let start = b.start.clamp(0.0, (probe.duration - 1.0).max(0.0));
+    let stream = |mode: &'static str, summary: &str, session: Option<String>| crate::playing::Start {
+        user_id: u.user_id,
+        username: u.username.clone(),
+        kind: kind.clone(),
+        item_id: id,
+        position: start,
+        duration: probe.duration,
+        mode,
+        summary: summary.to_string(),
+        session,
+        client: client.clone(),
+        address: address.clone(),
+    };
     if plan.direct {
+        s.playing.start(stream("direct", &plan.summary, None));
         return Ok(Json(PlaybackInfo { mode: "direct", url: direct_url, session: None, start, duration: probe.duration, summary: plan.summary, video: plan.video, audio: plan.audio }));
     }
-    let accel = s.accel().await.filter(|_| plan.video == crate::transcode::Video::Convert);
+    let converts = plan.video == crate::transcode::Video::Convert;
+    if converts && tc.max_conversions > 0 && s.transcodes.converting(Some((u.user_id, &format!("{kind}:{id}")))) >= tc.max_conversions as usize {
+        return Err(AppError::Busy(format!(
+            "Playfish is already converting {} video{} (the most it's set to). Try again in a while, or pick a lower quality or other subtitles, which may not need converting.",
+            tc.max_conversions,
+            if tc.max_conversions == 1 { "" } else { "s" }
+        )));
+    }
+    let accel = s.accel().await.filter(|_| converts);
     let session = s.transcodes.start(u.user_id, format!("{kind}:{id}"), &path, &probe, &plan, start, accel.as_ref()).await.map_err(AppError::Internal)?;
     let summary = match &accel {
         Some(a) => format!("{} (on the {})", plan.summary, a.kind.label()),
         None => plan.summary,
     };
+    s.playing.start(stream(if converts || plan.audio == crate::transcode::Audio::Convert { "convert" } else { "repackage" }, &summary, Some(session.id.clone())));
     Ok(Json(PlaybackInfo {
         mode: "hls",
         url: format!("/api/hls/{}/index.m3u8", session.id),
@@ -643,6 +754,8 @@ struct SaveProgress {
     position: f64,
     duration: f64,
     #[serde(default)]
+    paused: bool,
+    #[serde(default)]
     title: String,
     #[serde(default)]
     subtitle: String,
@@ -650,7 +763,13 @@ struct SaveProgress {
     series_id: Option<i64>,
 }
 
-async fn save_progress(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>, Json(b): Json<SaveProgress>) -> AppResult<StatusCode> {
+#[derive(Serialize)]
+struct Saved {
+    /// An admin stopped this stream: why.
+    stopped: Option<String>,
+}
+
+async fn save_progress(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>, Json(b): Json<SaveProgress>) -> AppResult<Json<Saved>> {
     if !KINDS.contains(&kind.as_str()) {
         return Err(AppError::NotFound);
     }
@@ -678,7 +797,8 @@ async fn save_progress(State(s): State<AppState>, CurrentUser(u): CurrentUser, P
     .bind(db::now())
     .execute(&s.db)
     .await?;
-    Ok(StatusCode::NO_CONTENT)
+    let stopped = if kind == "track" { None } else { s.playing.report(u.user_id, &u.username, &kind, id, b.position, b.duration, b.paused, &b.title, &b.subtitle, b.poster_url.as_deref()) };
+    Ok(Json(Saved { stopped }))
 }
 
 async fn progress(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>) -> AppResult<Json<Option<Progress>>> {

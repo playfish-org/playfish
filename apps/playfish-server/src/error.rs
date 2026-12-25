@@ -10,6 +10,10 @@ pub enum AppError {
     NotFound,
     /// Playfish isn't connected to Blofish yet, or Blofish can't be reached.
     Blofish(String),
+    /// Too much is being converted already.
+    Busy(String),
+    /// An admin stopped this stream.
+    Stopped(String),
     Internal(anyhow::Error),
 }
 
@@ -43,6 +47,8 @@ impl IntoResponse for AppError {
             AppError::Forbidden => (StatusCode::FORBIDDEN, "only an admin can do that".into()),
             AppError::NotFound => (StatusCode::NOT_FOUND, "not found".into()),
             AppError::Blofish(m) => (StatusCode::BAD_GATEWAY, m),
+            AppError::Busy(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
+            AppError::Stopped(m) => (StatusCode::GONE, m),
             AppError::Internal(e) => {
                 tracing::error!("{e:#}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "something went wrong; see Playfish's log".into())
