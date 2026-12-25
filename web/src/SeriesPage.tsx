@@ -6,7 +6,7 @@ import MediaHero from "../src/components/MediaHero";
 import { Badge, ErrorState, Loading } from "../src/components/ui";
 import { episodeCode, formatDate } from "../src/lib/format";
 import { api, type Mark, type Progress } from "./api";
-import { AddToPlaylist, Stars, useRatings, useRefreshState, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
+import { AddToPlaylist, Stars, TrailerButton, useRatings, useRefreshState, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
 import { clock, progressOf, useProgress } from "./shared";
 
 /** The episode to carry on with: the one in progress, else the first not watched. */
@@ -64,6 +64,7 @@ export default function SeriesPage() {
               ▶ {progressOf(progress, "episode", next.id) ? "Resume" : "Play"} {episodeCode(next.season, next.episode)}
             </Link>
           )}
+          <TrailerButton kind="series" id={s.id} title={s.title} />
           <WatchedButton watched={watchedAll} items={all.map((e) => mark(s, e))} label={["Mark all watched", "Mark all unwatched"]} />
           <WatchlistButton kind="series" id={s.id} listed={watchlist.has.has(`series:${s.id}`)} />
           <Stars kind="series" id={s.id} rating={ratings.get(`series:${s.id}`)} />

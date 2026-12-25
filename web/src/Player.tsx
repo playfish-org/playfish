@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loading, Spinner } from "../src/components/ui";
 import { episodeCode, errorMessage } from "../src/lib/format";
-import { api, QUALITIES, type Caps, type Choice, type PlaybackInfo, type Prefs, type SaveProgress, type Tracks } from "./api";
+import { api, QUALITIES, type Caps, type Choice, type Markers, type PlaybackInfo, type Prefs, type PreviewManifest, type SaveProgress, type Tracks } from "./api";
 import { browserCaps, nativeHls } from "./caps";
 import { clock } from "./shared";
 import { activeCues, parseVtt, type Cue } from "./vtt";
@@ -61,7 +61,7 @@ export default function Player() {
   }
   const p = saved.data;
   const start = search.get("from") === "0" ? 0 : p && !p.watched && p.position >= RESUME_MIN && p.position < p.duration - RESUME_MIN ? p.position : 0;
-  const t: Tracks = tracks.data ?? { duration: 0, audio: [], subtitles: [] };
+  const t: Tracks = tracks.data ?? { duration: 0, audio: [], subtitles: [], chapters: [] };
   const pr: Prefs = prefs.data ?? { audio_language: null, subtitle_language: null, subtitle_mode: "forced", subtitle_size: "medium", quality: "original", autoplay_next: true, home: null };
   return (
     <Video
@@ -92,6 +92,58 @@ export function firstChoice(t: Tracks, p: Prefs): Choice {
   const foreign = !!audio?.language && !!lang && audio.language !== lang;
   const sub = p.subtitle_mode === "always" ? (full ?? forced) : p.subtitle_mode === "foreign" ? (foreign ? (full ?? forced) : forced) : p.subtitle_mode === "forced" ? forced : undefined;
   return { audio: audio?.index ?? null, subtitle: sub?.id ?? null, quality: p.quality };
+}
+
+/** A thumbnail, the time and the chapter above the timeline where the pointer is. */
+function SeekPreview({ t, x, ratio, manifest, sheetUrl, chapter }: { t: number; x?: number; ratio: number; manifest: PreviewManifest | null; sheetUrl: (n: number) => string; chapter?: string }) {
+  let thumb = null;
+  if (manifest) {
+    const i = Math.min(manifest.count - 1, Math.max(0, Math.floor(t / manifest.interval)));
+    const perSheet = manifest.columns * manifest.rows;
+    const sheet = Math.floor(i / perSheet);
+    const cell = i % perSheet;
+    if (sheet < manifest.sheets)
+      thumb = (
+        <div
+          className="pf-thumb"
+          style={{
+            width: manifest.width,
+            height: manifest.height,
+            backgroundImage: `url("${sheetUrl(sheet)}")`,
+            backgroundPosition: `-${(cell % manifest.columns) * manifest.width}px -${Math.floor(cell / manifest.columns) * manifest.height}px`,
+          }}
+        />
+      );
+  }
+  return (
+    <div className="pf-seek-preview" style={x === undefined ? { left: `${ratio * 100}%` } : { left: x }}>
+      {thumb}
+      <span>
+        {chapter && <span className="pf-seek-chapter">{chapter}</span>}
+        {clock(t)}
+      </span>
+    </div>
+  );
+}
+
+/** "Skip intro" while the intro plays; "Skip credits" (to the next episode, if any) during them. */
+function SkipButtons({ time, markers, onSeek, next }: { time: number; markers: Markers | undefined; onSeek: (t: number) => void; next: Next | null }) {
+  const navigate = useNavigate();
+  const intro = markers?.intro;
+  const credits = markers?.credits;
+  if (intro && time >= intro.start && time < intro.end - 2)
+    return (
+      <button className="pf-skip" onClick={() => onSeek(intro.end)}>
+        Skip intro ⏭
+      </button>
+    );
+  if (credits && time >= credits.start && time < credits.end - 2)
+    return (
+      <button className="pf-skip" onClick={() => (next ? navigate(nextLink(next), { replace: true }) : onSeek(credits.end - 1))}>
+        {next ? "Skip credits · next ⏭" : "Skip credits ⏭"}
+      </button>
+    );
+  return null;
 }
 
 /** What plays after this: the next episode, or the next video in a playlist. */
@@ -176,6 +228,10 @@ function Video({
   const [countdown, setCountdown] = useState<number | null>(null);
   // Subtitle cues (times in the film), for the subtitles and stream they were read for.
   const [cues, setCues] = useState<{ key: string; cues: Cue[] }>({ key: "", cues: [] });
+  const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
+  // Intro and credits, and the timeline's thumbnails: asked again while they're still being made.
+  const markers = useQuery({ queryKey: ["markers", kind, id], queryFn: () => api.markers(kind, id), refetchInterval: (q) => (q.state.data?.pending ? 15_000 : false), retry: false });
+  const previews = useQuery({ queryKey: ["previews", kind, id], queryFn: () => api.previews(kind, id), refetchInterval: (q) => (q.state.data ? false : 30_000), retry: false });
   const subsBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -522,6 +578,27 @@ function Video({
               {playing ? PlayerIcons.pause : PlayerIcons.play}
             </button>
             <span className="pf-time">{clock(shown)}</span>
+            <div
+              className="pf-seekwrap"
+              onMouseMove={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
+                setHover({ x, t: (x / r.width) * duration });
+              }}
+              onMouseLeave={() => setHover(null)}
+            >
+              {duration > 0 &&
+                tracks.chapters.slice(1).map((c) => <span key={c.start} className="pf-chapter-tick" style={{ left: `${(c.start / duration) * 100}%` }} />)}
+              {(hover || scrub !== null) && duration > 0 && (
+                <SeekPreview
+                  t={scrub ?? hover!.t}
+                  x={scrub !== null ? undefined : hover!.x}
+                  ratio={(scrub ?? hover!.t) / duration}
+                  manifest={previews.data ?? null}
+                  sheetUrl={(n) => `/api/previews/${kind}/${id}/${n}.jpg`}
+                  chapter={tracks.chapters.findLast((c) => c.start <= (scrub ?? hover!.t))?.title}
+                />
+              )}
             <input
               type="range"
               className="pf-seek"
@@ -540,6 +617,7 @@ function Video({
               }}
               aria-label="Position"
             />
+            </div>
             <span className="pf-time muted">{clock(duration)}</span>
             <button className="icon-btn" onClick={() => ref.current && (ref.current.muted = !ref.current.muted)} aria-label={muted ? "Unmute" : "Mute"}>
               {muted || volume === 0 ? PlayerIcons.muted : PlayerIcons.volume}
@@ -590,6 +668,23 @@ function Video({
                   </button>
                 ))}
               </section>
+              {tracks.chapters.length > 1 && (
+                <section>
+                  <h4>Chapters</h4>
+                  {tracks.chapters.map((c) => (
+                    <button
+                      key={c.start}
+                      className={time >= c.start && time < c.end ? "on" : ""}
+                      onClick={() => {
+                        setMenu(false);
+                        seek(c.start);
+                      }}
+                    >
+                      <span className="muted small">{clock(c.start)}</span> {c.title}
+                    </button>
+                  ))}
+                </section>
+              )}
               <section>
                 <h4>Quality</h4>
                 {QUALITIES.map(([q, label]) => (
@@ -619,6 +714,7 @@ function Video({
           )}
         </>
       )}
+      {!error && <SkipButtons time={time} markers={markers.data} onSeek={seek} next={next} />}
       {resumed && !error && (
         <div className="pf-toast">
           Resumed from {clock(start)}

@@ -47,7 +47,7 @@ RUN curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSI
       --enable-vaapi --enable-libdrm $GPU \
       --disable-autodetect --disable-doc --disable-ffplay --disable-debug \
       --disable-network --disable-avdevice --disable-indevs --disable-outdevs \
-      --disable-encoders --enable-encoder="libx264,aac,flac,mjpeg,png,webvtt,h264_vaapi${ENC}" \
+      --disable-encoders --enable-encoder="libx264,aac,flac,mjpeg,png,webvtt,pcm_s16le,h264_vaapi${ENC}" \
       --enable-shared --disable-static --extra-ldflags="-Wl,-rpath,/opt/ffmpeg/lib" \
  && make -j"$(nproc)" \
  && make install \

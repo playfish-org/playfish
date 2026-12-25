@@ -95,7 +95,12 @@ export interface SubtitleTrack {
   text: boolean;         // pictures are drawn into the video (converting it)
   url: string | null;    // WebVTT, for files beside the video
 }
-export interface Tracks { duration: number; audio: AudioTrack[]; subtitles: SubtitleTrack[] }
+export interface Chapter { start: number; end: number; title: string }
+export interface Tracks { duration: number; audio: AudioTrack[]; subtitles: SubtitleTrack[]; chapters: Chapter[] }
+export interface Span { start: number; end: number }
+export interface Markers { intro: Span | null; credits: Span | null; pending: boolean }
+export interface PreviewManifest { interval: number; width: number; height: number; columns: number; rows: number; sheets: number; count: number }
+export interface TrailerInfo { local: string | null; youtube: string | null; name: string | null }
 export type SubtitleMode = "off" | "forced" | "foreign" | "always";
 export interface Prefs {
   audio_language: string | null;
@@ -126,7 +131,7 @@ export type NewEntry = Omit<PlaylistEntry, "id">;
 
 export interface Access { libraries: number[] | null; max_level: 1 | 2 | 3 | 4; allow_unrated: boolean; max_quality: Quality }
 export interface Person { user_id: number; username: string; role: "admin" | "user"; first_seen: string; last_seen: string; access: Access }
-export interface Transcoder { max_conversions: number; preset: string; crf: number; ahead_minutes: number }
+export interface Transcoder { max_conversions: number; preset: string; crf: number; ahead_minutes: number; previews: boolean; markers: boolean }
 export interface Stream {
   key: string; user_id: number; username: string; kind: PlayKind; item_id: number;
   title: string; subtitle: string; poster_url: string | null;
@@ -180,6 +185,13 @@ export const api = {
   deleteProfile: (id: number) => request<Profile[]>("DELETE", `/profiles/${id}`),
   switchProfile: (id: number, pin: string) => request<void>("POST", `/profiles/${id}/switch`, { pin }),
   nextUp: () => get<NextUp[]>("/next-up"),
+  markers: (kind: "movie" | "episode", id: number) => get<Markers>(`/markers/${kind}/${id}`),
+  /** The timeline's thumbnails, or null while they're being made. */
+  previews: async (kind: "movie" | "episode", id: number): Promise<PreviewManifest | null> => {
+    const r = await fetch(`/api/previews/${kind}/${id}`, { credentials: "include" });
+    return r.status === 200 ? ((await r.json()) as PreviewManifest) : null;
+  },
+  trailer: (kind: "movie" | "series", id: number) => get<TrailerInfo>(`/trailer/${kind}/${id}`),
   continueWatching: () => get<Progress[]>("/progress"),
   allProgress: () => get<Progress[]>("/progress/all"),
   progress: (kind: PlayKind, id: number) => get<Progress | null>(`/progress/${kind}/${id}`),

@@ -30,6 +30,8 @@ pub struct Inner {
     transcoder: RwLock<Transcoder>,
     /// Who is watching what.
     pub playing: crate::playing::Playing,
+    /// Preview thumbnails, intros and credits, made in the background.
+    pub analysis: crate::analysis::Analysis,
 }
 
 /// How Playfish converts (setting "transcoder").
@@ -44,11 +46,15 @@ pub struct Transcoder {
     pub crf: u32,
     /// How far ahead of the viewer ffmpeg converts before pausing, in minutes.
     pub ahead_minutes: u32,
+    /// Make preview thumbnails for the timeline (when a title is first played).
+    pub previews: bool,
+    /// Find intros and credits (when a season is first played), for Skip buttons.
+    pub markers: bool,
 }
 
 impl Default for Transcoder {
     fn default() -> Self {
-        Transcoder { max_conversions: 0, preset: "veryfast".into(), crf: 21, ahead_minutes: 3 }
+        Transcoder { max_conversions: 0, preset: "veryfast".into(), crf: 21, ahead_minutes: 3, previews: true, markers: true }
     }
 }
 
@@ -85,6 +91,7 @@ impl AppState {
             device: db::setting(&db, "transcode_hw_device").await?.filter(|d| !d.is_empty()),
             ..Default::default()
         };
+        let analysis = crate::analysis::Analysis::start(config_dir.join("cache").join("previews"), db.clone());
         let transcoder: Transcoder = db::setting(&db, "transcoder").await?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
         let path_map = crate::env("PATH_MAP").and_then(|m| m.split_once('=').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())));
         Ok(AppState(Arc::new(Inner {
@@ -104,6 +111,7 @@ impl AppState {
             gpu: RwLock::new(gpu),
             transcoder: RwLock::new(transcoder),
             playing: Default::default(),
+            analysis,
         })))
     }
 

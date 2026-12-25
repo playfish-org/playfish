@@ -43,6 +43,11 @@ pub fn router() -> Router<AppState> {
         .route("/tracks/{kind}/{id}", get(tracks))
         .route("/subtitles/{kind}/{id}/{file}", get(subtitle_file))
         .route("/prefs", get(get_prefs).put(put_prefs))
+        .route("/previews/{kind}/{id}", get(preview_manifest))
+        .route("/previews/{kind}/{id}/{sheet}", get(preview_sheet))
+        .route("/markers/{kind}/{id}", get(markers))
+        .route("/trailer/{kind}/{id}", get(trailer))
+        .route("/trailer-file/movie/{id}", get(trailer_file))
         .route("/hls/{session}", axum::routing::delete(stop_hls))
         .route("/hls/{session}/{file}", get(hls_file))
         .route("/settings/gpu", get(gpu_settings).put(set_gpu))
@@ -495,6 +500,7 @@ struct Tracks {
     duration: f64,
     audio: Vec<AudioTrack>,
     subtitles: Vec<SubtitleTrack>,
+    chapters: Vec<crate::transcode::Chapter>,
 }
 
 fn lang_label(code: Option<&str>) -> String {
@@ -568,7 +574,7 @@ async fn tracks(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((ki
             url: Some(format!("/api/subtitles/{kind}/{id}/{n}.vtt")),
         });
     }
-    Ok(Json(Tracks { duration: probe.duration, audio, subtitles }))
+    Ok(Json(Tracks { duration: probe.duration, audio, subtitles, chapters: probe.chapters.clone() }))
 }
 
 /// A subtitle file beside a movie or an episode, as WebVTT.
@@ -699,6 +705,149 @@ async fn stop_hls(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(s
         s.transcodes.stop(&sid).await;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ------------------------------------------------------------------ previews, intros, credits, trailers
+
+/// The timeline's preview thumbnails (202 while they're being made; asking starts it).
+async fn preview_manifest(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>) -> AppResult<Response> {
+    let (path, _) = media_file(&s, &u, &kind, id).await?;
+    if !s.transcoder().await.previews {
+        return Err(AppError::NotFound);
+    }
+    let probe = probe_of(&path).await?;
+    Ok(match s.analysis.previews(&path, &probe) {
+        Some(m) => Json(m).into_response(),
+        None => (StatusCode::ACCEPTED, Json(serde_json::json!({ "pending": true }))).into_response(),
+    })
+}
+
+async fn preview_sheet(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id, sheet)): Path<(String, i64, String)>) -> AppResult<Response> {
+    let n: u32 = sheet.strip_suffix(".jpg").and_then(|n| n.parse().ok()).ok_or(AppError::NotFound)?;
+    let (path, _) = media_file(&s, &u, &kind, id).await?;
+    let file = s.analysis.sheet(&path, n).ok_or(AppError::NotFound)?;
+    let bytes = tokio::fs::read(file).await.map_err(|e| AppError::Internal(e.into()))?;
+    Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=86400")], bytes).into_response())
+}
+
+#[derive(Serialize)]
+struct Span {
+    start: f64,
+    end: f64,
+}
+
+#[derive(Serialize)]
+struct Markers {
+    intro: Option<Span>,
+    credits: Option<Span>,
+    /// Still being looked for (ask again later).
+    pending: bool,
+}
+
+fn spans(m: crate::analysis::Markers, pending: bool) -> Markers {
+    let span = |a: Option<f64>, b: Option<f64>| a.zip(b).map(|(start, end)| Span { start, end });
+    Markers { intro: span(m.intro_start, m.intro_end), credits: span(m.credits_start, m.credits_end), pending }
+}
+
+/// Where a title's intro and credits are: from its chapters, or (for episodes) found by
+/// comparing its season's episodes, which asking starts.
+async fn markers(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>) -> AppResult<Json<Markers>> {
+    let (path, _) = media_file(&s, &u, &kind, id).await?;
+    let probe = probe_of(&path).await?;
+    let chapters = crate::analysis::from_chapters(&probe);
+    if chapters.intro_start.is_some() || chapters.credits_start.is_some() || kind == "movie" {
+        return Ok(Json(spans(chapters, false)));
+    }
+    let key = crate::analysis::file_key(&path).ok_or(AppError::NotFound)?;
+    if let Some(m) = crate::analysis::markers(&s.db, &key).await? {
+        return Ok(Json(spans(m, false)));
+    }
+    if !s.transcoder().await.markers {
+        return Ok(Json(spans(chapters, false)));
+    }
+    // Look at the whole season, in the background.
+    let client = s.client().await?;
+    let e = client.episode(id).await?;
+    let season_key = format!("{}:{}", e.series_id, e.season);
+    if !s.analysis.busy_with(&format!("season {season_key}")) {
+        let state = s.clone();
+        tokio::spawn(async move {
+            let Ok(detail) = client.series_detail(e.series_id).await else { return };
+            let mut list: Vec<&blofish_model::Episode> = detail.seasons.iter().filter(|g| g.season == e.season).flat_map(|g| &g.episodes).filter(|x| x.file.is_some()).collect();
+            list.sort_by_key(|x| x.episode);
+            let mut episodes = vec![];
+            for x in list {
+                let p = state.local_path(&x.file.as_ref().unwrap().path);
+                let (Some(key), Ok(probe)) = (crate::analysis::file_key(&p), crate::transcode::probe(&p).await) else { continue };
+                episodes.push(crate::analysis::SeasonEpisode { path: p, key, duration: probe.duration });
+            }
+            state.analysis.season(season_key, episodes);
+        });
+    }
+    Ok(Json(Markers { intro: None, credits: None, pending: true }))
+}
+
+#[derive(Serialize)]
+struct TrailerInfo {
+    /// A trailer file beside the movie, to stream.
+    local: Option<String>,
+    /// A YouTube video id (from TMDB, through Blofish).
+    youtube: Option<String>,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct BlofishTrailer {
+    key: String,
+    name: String,
+}
+
+/// A movie's trailer file: "<movie>-trailer.mkv", "trailer.mp4", or a video in a Trailers folder.
+fn local_trailer(movie: &std::path::Path) -> Option<std::path::PathBuf> {
+    let dir = movie.parent()?;
+    let video = |p: &std::path::Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mkv" | "mp4" | "m4v" | "mov" | "webm" | "avi"));
+    let files = |d: &std::path::Path| -> Vec<std::path::PathBuf> {
+        let mut v: Vec<_> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && video(p)).collect();
+        v.sort();
+        v
+    };
+    let named = files(dir).into_iter().find(|p| {
+        let stem = p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+        stem == "trailer" || stem.ends_with("-trailer") || stem.ends_with(".trailer")
+    });
+    named.or_else(|| {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.is_dir() && p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("trailers"))).and_then(|d| files(&d).into_iter().next())
+    })
+}
+
+async fn trailer(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>) -> AppResult<Json<TrailerInfo>> {
+    let guard = Guard::of(&s, &u).await?;
+    let client = s.client().await?;
+    let (path, blofish_path) = match kind.as_str() {
+        "movie" => {
+            guard.movie(id)?;
+            (client.movie(id).await?.file.map(|f| s.local_path(&f.path)), format!("/movies/{id}/trailer"))
+        }
+        "series" => {
+            guard.series(id)?;
+            (None, format!("/series/{id}/trailer"))
+        }
+        _ => return Err(AppError::NotFound),
+    };
+    let local = match path {
+        Some(p) => tokio::task::spawn_blocking(move || local_trailer(&p)).await.ok().flatten().map(|_| format!("/api/trailer-file/movie/{id}")),
+        None => None,
+    };
+    let yt: Option<BlofishTrailer> = client.get(&blofish_path).await.ok();
+    Ok(Json(TrailerInfo { local, name: yt.as_ref().map(|t| t.name.clone()), youtube: yt.map(|t| t.key) }))
+}
+
+async fn trailer_file(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, req: Request) -> AppResult<Response> {
+    Guard::of(&s, &u).await?.movie(id)?;
+    let f = s.client().await?.movie(id).await?.file.ok_or(AppError::NotFound)?;
+    let movie = s.local_path(&f.path);
+    let t = tokio::task::spawn_blocking(move || local_trailer(&movie)).await.ok().flatten().ok_or(AppError::NotFound)?;
+    stream::file(&s, &t.display().to_string(), req).await
 }
 
 // ------------------------------------------------------------------ playback preferences

@@ -294,6 +294,8 @@ export function TranscoderPanel() {
           </select>
         </label>
       </div>
+      <Toggle checked={t.previews} onChange={(v) => void set({ previews: v })} label="Make preview thumbnails for the timeline (in the background, the first time something is played)" />
+      <Toggle checked={t.markers} onChange={(v) => void set({ markers: v })} label="Find intros and credits for Skip buttons (in the background, the first time a season is played)" />
       {error && <div className="form-error">{error}</div>}
     </section>
   );

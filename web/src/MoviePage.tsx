@@ -5,7 +5,7 @@ import { Badge, ErrorState, Loading } from "../src/components/ui";
 import { languageName, resolutionLabel } from "../src/lib/listView";
 import { api } from "./api";
 import { clock, progressOf, useProgress } from "./shared";
-import { AddToPlaylist, Stars, useRatings, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
+import { AddToPlaylist, Stars, TrailerButton, useRatings, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
 
 export default function MoviePage() {
   const id = Number(useParams().id);
@@ -49,6 +49,7 @@ export default function MoviePage() {
                 Play from the start
               </Link>
             )}
+            <TrailerButton kind="movie" id={m.id} title={m.title} />
             <WatchedButton watched={!!p?.watched} items={[{ kind: "movie", id: m.id, title: m.title, subtitle: m.year ? String(m.year) : "", poster_url: m.poster_url }]} />
             <WatchlistButton kind="movie" id={m.id} listed={watchlist.has.has(`movie:${m.id}`)} />
             <AddToPlaylist kind="video" items={() => [{ kind: "movie", item_id: m.id, parent_id: null, title: m.title, subtitle: m.year ? String(m.year) : "", poster_url: m.poster_url, duration: null }]} />

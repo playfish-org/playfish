@@ -40,6 +40,14 @@ pub struct Probe {
     pub subtitles: Vec<SubtitleStream>,
     /// The whole file's bit rate, bits/s (0: unknown).
     pub bit_rate: u64,
+    pub chapters: Vec<Chapter>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Chapter {
+    pub start: f64,
+    pub end: f64,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -83,6 +91,16 @@ struct FfprobeOut {
     format: FfFormat,
     #[serde(default)]
     streams: Vec<FfStream>,
+    #[serde(default)]
+    chapters: Vec<FfChapter>,
+}
+
+#[derive(Deserialize)]
+struct FfChapter {
+    start_time: String,
+    end_time: String,
+    #[serde(default)]
+    tags: HashMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -161,6 +179,16 @@ fn parse_probe(json: &[u8]) -> anyhow::Result<Probe> {
         video,
         audio,
         subtitles,
+        chapters: out
+            .chapters
+            .iter()
+            .enumerate()
+            .map(|(i, c)| Chapter {
+                start: c.start_time.parse().unwrap_or(0.0),
+                end: c.end_time.parse().unwrap_or(0.0),
+                title: c.tags.get("title").cloned().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| format!("Chapter {}", i + 1)),
+            })
+            .collect(),
     })
 }
 
@@ -176,7 +204,7 @@ pub async fn probe(path: &Path) -> anyhow::Result<Probe> {
         return Ok(p.clone());
     }
     let out = tokio::process::Command::new("ffprobe")
-        .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
+        .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-show_chapters"])
         .arg(path)
         .kill_on_drop(true)
         .output()
@@ -819,6 +847,15 @@ mod tests {
 
     fn chrome() -> Caps {
         Caps { h264: true, vp9: true, flac: true, opus: true, ..Default::default() }
+    }
+
+    #[test]
+    fn reads_chapters() {
+        let p = parse_probe(br#"{"format":{"format_name":"matroska","duration":"100"},"streams":[],"chapters":[
+            {"start_time":"0.000","end_time":"40.5","tags":{"title":"Opening"}},{"start_time":"40.5","end_time":"100","tags":{}}]}"#).unwrap();
+        assert_eq!(p.chapters.len(), 2);
+        assert_eq!((p.chapters[0].title.as_str(), p.chapters[1].start), ("Opening", 40.5));
+        assert_eq!(p.chapters[1].title, "Chapter 2");
     }
 
     #[test]

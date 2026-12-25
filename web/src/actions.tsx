@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Mark, type NewEntry, type Playlist } from "./api";
+import { Modal } from "../src/components/ui";
 
 /** Refreshes everything watch state touches. */
 export function useRefreshState() {
@@ -144,5 +145,46 @@ export function AddToPlaylist({ kind, items, label = "+ Playlist", className }: 
         </>
       )}
     </Popover>
+  );
+}
+
+/** "Trailer": a trailer file beside the movie, else the one on YouTube (from TMDB). */
+export function TrailerButton({ kind, id, title }: { kind: "movie" | "series"; id: number; title: string }) {
+  const q = useQuery({ queryKey: ["trailer", kind, id], queryFn: () => api.trailer(kind, id), staleTime: 3_600_000, retry: false });
+  const [open, setOpen] = useState(false);
+  const t = q.data;
+  if (!t || (!t.local && !t.youtube)) return null;
+  return (
+    <>
+      <button className="btn" onClick={() => setOpen(true)}>
+        ▶ Trailer
+      </button>
+      {open && (
+        <Modal
+          title={`${title} – ${t.local ? "Trailer" : (t.name ?? "Trailer")}`}
+          onClose={() => setOpen(false)}
+          wide
+          footer={
+            t.youtube && !t.local ? (
+              <a className="btn" href={`https://www.youtube.com/watch?v=${encodeURIComponent(t.youtube)}`} target="_blank" rel="noreferrer">
+                Watch on YouTube ↗
+              </a>
+            ) : undefined
+          }
+        >
+          {t.local ? (
+            <video className="pf-trailer" src={t.local} controls autoPlay />
+          ) : (
+            <iframe
+              className="pf-trailer"
+              src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(t.youtube!)}?autoplay=1&rel=0`}
+              title={`${title}: trailer`}
+              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              allowFullScreen
+            />
+          )}
+        </Modal>
+      )}
+    </>
   );
 }

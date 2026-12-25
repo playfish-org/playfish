@@ -5,9 +5,11 @@
 
 mod access;
 mod admin;
+mod analysis;
 mod api;
 mod db;
 mod error;
+mod fingerprint;
 mod hwaccel;
 mod library;
 mod playing;
