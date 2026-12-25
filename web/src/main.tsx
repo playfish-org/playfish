@@ -6,6 +6,9 @@ import { ApiError } from "./api";
 import App from "./App";
 import "../src/styles.css";
 import "./playfish.css";
+import { startTv, tvMode } from "./tv";
+
+if (tvMode()) startTv();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,3 +29,10 @@ createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+// Installable as an app (browsers only allow this over HTTPS, or on localhost).
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  });
+}

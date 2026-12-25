@@ -1,0 +1,62 @@
+# Playfish for Android TV / Google TV
+
+Playfish's web app, full screen, in its TV layout, driven with the remote. Arrows move between
+things, OK picks, Back goes back (and closes the app at Home), and play/pause, fast-forward and
+rewind work in the player. The screen stays on while a video plays.
+
+The first time it opens, it asks for Playfish's address on your network, the one you'd type in a
+browser (for example `192.168.1.10:7980`). You can change it later in Preferences → This device.
+
+## Build
+
+Needs JDK 17 and the Android SDK (platform 34, build-tools 34).
+
+```sh
+cd apps/playfish-androidtv
+echo "sdk.dir=/path/to/android/sdk" > local.properties
+JAVA_HOME=/path/to/jdk17 ./gradlew assembleRelease
+# → app/build/outputs/apk/release/app-release.apk
+```
+
+Without a `keystore.properties`, the release APK is signed with the debug key. To sign it with your
+own key, make one outside the repo and point `keystore.properties` at it. Keep the same key: Android
+only installs an update signed with the same key as the version already installed.
+
+```properties
+storeFile=/Users/you/.android/playfish-release.jks
+storePassword=…
+keyAlias=playfish
+keyPassword=…
+```
+
+## Install on the TV
+
+1. On the TV, turn on developer options: Settings → System → About, then press OK on
+   "Android TV OS build" seven times.
+2. Settings → System → Developer options: turn on **USB debugging** (on Google TV, also
+   **Network debugging** / wireless debugging).
+3. Find the TV's address under Settings → Network, then from your computer:
+
+   ```sh
+   adb connect <tv-address>:5555
+   adb install -r app/build/outputs/apk/release/app-release.apk
+   ```
+
+   Accept the "Allow debugging?" prompt on the TV the first time.
+
+Playfish then appears among the TV's apps (look under "Your apps" and move it to the top row).
+
+Instead of using adb, you can copy the APK to the TV with an app such as "Send files to TV" and open
+it with a file manager. You'll need to allow installing unknown apps for that file manager.
+
+## Try it in the emulator
+
+```sh
+sdkmanager "system-images;android-34;google-tv;arm64-v8a" emulator
+avdmanager create avd -n playfish-gtv -k "system-images;android-34;google-tv;arm64-v8a" -d tv_1080p
+emulator -avd playfish-gtv
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Inside the emulator, the computer running Playfish is at `10.0.2.2`, so the address is
+`10.0.2.2:7980`.

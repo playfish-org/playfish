@@ -5,6 +5,7 @@ import { Loading, Spinner } from "../src/components/ui";
 import { episodeCode, errorMessage } from "../src/lib/format";
 import { api, QUALITIES, type Caps, type Choice, type Markers, type PlaybackInfo, type Prefs, type PreviewManifest, type SaveProgress, type Tracks } from "./api";
 import { browserCaps, nativeHls } from "./caps";
+import { bridge } from "./tv";
 import { clock } from "./shared";
 import { activeCues, parseVtt, type Cue } from "./vtt";
 
@@ -131,15 +132,22 @@ function SkipButtons({ time, markers, onSeek, next }: { time: number; markers: M
   const navigate = useNavigate();
   const intro = markers?.intro;
   const credits = markers?.credits;
-  if (intro && time >= intro.start && time < intro.end - 2)
+  const showing = intro && time >= intro.start && time < intro.end - 2 ? "intro" : credits && time >= credits.start && time < credits.end - 2 ? "credits" : null;
+  // On a TV the button takes the focus when it appears, so one press of OK skips (as on Netflix).
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const a = document.activeElement;
+    if (showing && document.documentElement.classList.contains("tv") && (!a || a === document.body)) button.current?.focus();
+  }, [showing]);
+  if (showing === "intro" && intro)
     return (
-      <button className="pf-skip" onClick={() => onSeek(intro.end)}>
+      <button ref={button} className="pf-skip" onClick={() => onSeek(intro.end)}>
         Skip intro ⏭
       </button>
     );
-  if (credits && time >= credits.start && time < credits.end - 2)
+  if (showing === "credits" && credits)
     return (
-      <button className="pf-skip" onClick={() => (next ? navigate(nextLink(next), { replace: true }) : onSeek(credits.end - 1))}>
+      <button ref={button} className="pf-skip" onClick={() => (next ? navigate(nextLink(next), { replace: true }) : onSeek(credits.end - 1))}>
         {next ? "Skip credits · next ⏭" : "Skip credits ⏭"}
       </button>
     );
@@ -295,6 +303,7 @@ function Video({
       .catch((e: unknown) => setError(errorMessage(e)));
     return () => {
       void save(true);
+      bridge()?.keepAwake(false);
       if (info.current?.session) void api.stopHls(info.current.session);
     };
     // Once per title: the component is keyed by it.
@@ -461,9 +470,18 @@ function Video({
     keys.current = (e: KeyboardEvent) => {
       const v = ref.current;
       if (!v || (e.target as HTMLElement).tagName === "INPUT") return;
-      if (e.key === " " || e.key === "k") toggle();
+      // (With a TV remote: OK plays or pauses, Down goes to the controls, media keys work.)
+      const onControl = document.activeElement && document.activeElement !== document.body && document.activeElement !== v;
+      if (onControl) return;
+      if (e.key === " " || e.key === "k" || e.key === "Enter" || e.key === "MediaPlayPause") toggle();
+      else if (e.key === "MediaPlay") void v.play();
+      else if (e.key === "MediaPause") v.pause();
       else if (e.key === "ArrowRight") seek(filmTime(v) + 10);
       else if (e.key === "ArrowLeft") seek(filmTime(v) - 10);
+      else if (e.key === "MediaFastForward") seek(filmTime(v) + 30);
+      else if (e.key === "MediaRewind") seek(filmTime(v) - 30);
+      else if (e.key === "MediaTrackNext" && next) navigate(nextLink(next), { replace: true });
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") document.querySelector<HTMLElement>(".pf-controls button")?.focus();
       else if (e.key === "f") fullscreen();
       else if (e.key === "m") v.muted = !v.muted;
       else return;
@@ -540,9 +558,13 @@ function Video({
               if (!e.currentTarget.paused && e.currentTarget.readyState >= 3) setWaiting(false);
               if (Date.now() - lastSave.current > SAVE_EVERY_MS) void save();
             }}
-            onPlay={() => setPlaying(true)}
+            onPlay={() => {
+              setPlaying(true);
+              bridge()?.keepAwake(true);
+            }}
             onPause={() => {
               setPlaying(false);
+              bridge()?.keepAwake(false);
               void save();
             }}
             onWaiting={() => setWaiting(true)}
@@ -602,6 +624,7 @@ function Video({
             <input
               type="range"
               className="pf-seek"
+              tabIndex={document.documentElement.classList.contains("tv") ? -1 : undefined}
               min={0}
               max={Math.max(1, Math.floor(duration))}
               step={1}

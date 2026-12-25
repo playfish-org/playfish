@@ -246,3 +246,51 @@
 }
 .pf-skip:hover { background: #fff; color: #000; }
 .pf-trailer { width: 100%; max-width: 960px; aspect-ratio: 16 / 9; background: #000; border: 0; display: block; margin: 0 auto; border-radius: 8px; }
+
+/* ------------------------------------------------------------------ TV layout (html.tv) */
+/* Sizes follow the screen: an Android TV gives the page about 960 x 540 (each pixel two of the
+   panel's), a TV browser or a computer 1920 x 1080. */
+html.tv { font-size: clamp(15px, 0.6vw + 10px, 22px); --tv-sidebar: clamp(200px, 21vw, 300px); }
+html.tv body { cursor: none; }
+html.tv .sidebar { width: var(--tv-sidebar); }
+html.tv .content { margin-left: var(--tv-sidebar); }
+html.tv .nav-link { padding: 0.5em 0.8em; font-size: 1.05rem; }
+html.tv .page { padding: 1.6rem 2.2rem 3rem; max-width: none; }
+html.tv .poster-grid { grid-template-columns: repeat(auto-fill, minmax(clamp(120px, 11vw, 200px), 1fr)); gap: 1.3rem; }
+html.tv .shelf-track { padding: 10px 4px 16px; scroll-padding: 40px; }
+html.tv .media-card { width: auto; }
+html.tv .shelf .media-card { width: clamp(120px, 11vw, 200px); flex: none; }
+html.tv .shelf-arrows { display: none; }
+html.tv .btn { padding: 12px 20px; font-size: 1rem; }
+/* The focus: plain to see from across the room. */
+html.tv :focus { outline: none; }
+html.tv :focus-visible, html.tv a:focus, html.tv button:focus, html.tv select:focus, html.tv input:focus {
+  outline: 4px solid var(--accent); outline-offset: 4px; border-radius: 10px;
+}
+/* Cards: shelves scroll sideways and clip anything outside a card, so the focus is a ring drawn
+   on the poster itself, and a slight lift that stays inside the shelf's padding. */
+html.tv .media-card { transition: transform 0.15s; outline: none !important; }
+html.tv .media-card .poster, html.tv .media-card .pf-collage { transition: box-shadow 0.15s; }
+html.tv .media-card:focus { transform: translateY(-6px); }
+html.tv .media-card:focus .poster, html.tv .media-card:focus .pf-collage { box-shadow: 0 0 0 5px var(--accent), 0 10px 28px rgb(0 0 0 / 0.6); }
+html.tv .media-card:focus .media-card-title { color: var(--accent); }
+html.tv .shelf-track { padding-top: 16px; padding-left: 8px; padding-right: 8px; }
+html.tv .pf-card-wrap:focus-within .pf-card-menu { opacity: 1; }
+html.tv .pf-ep:focus, html.tv .pf-track:focus, html.tv .pf-pl-row:focus { outline-offset: -4px; background: rgb(255 255 255 / 0.06); }
+/* The player: controls big enough to see and aim at. */
+html.tv .pf-controls { padding: 28px 40px 28px; gap: 20px; }
+html.tv .pf-controls .icon-btn { font-size: 26px; min-width: 52px; min-height: 52px; }
+html.tv .pf-controls .icon-btn svg { width: 32px; height: 32px; }
+html.tv .pf-time { font-size: 1rem; min-width: 90px; }
+html.tv .pf-volume { display: none; }
+html.tv .pf-player-top { padding: 24px 40px; }
+html.tv .pf-player-title strong { font-size: 1.3rem; }
+html.tv .pf-skip { right: 48px; bottom: 140px; padding: 16px 28px; font-size: 1.1rem; }
+html.tv .pf-menu { width: 520px; max-height: 75vh; bottom: 120px; right: 40px; }
+html.tv .pf-menu button { padding: 12px 16px; font-size: 1.05rem; }
+html.tv .pf-subs-medium { font-size: clamp(28px, 3.2vw, 46px); }
+html.tv .pf-controls button[aria-label="Full screen"] { display: none; }
+/* Sign-in and setup on a TV: near the top, clear of the on-screen keyboard. */
+html.tv .auth-shell { place-items: start center; align-content: start; padding-top: 4vh; }
+html.tv .auth-card { padding: 24px 32px; }
+html.tv .auth-card .auth-brand { display: none; }

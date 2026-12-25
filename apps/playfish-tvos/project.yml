@@ -1,0 +1,33 @@
+# Playfish for Apple TV. Generate the Xcode project with `xcodegen` (brew install xcodegen),
+# then open Playfish.xcodeproj, pick your team under Signing, and run it on your Apple TV.
+name: Playfish
+options:
+  bundleIdPrefix: org.playfish
+  deploymentTarget:
+    tvOS: "17.0"
+targets:
+  Playfish:
+    type: application
+    platform: tvOS
+    sources: [Playfish]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.playfish.tv
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        INFOPLIST_KEY_CFBundleDisplayName: Playfish
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: Playfish/Info.plist
+      properties:
+        CFBundleDisplayName: Playfish
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities: [arm64]
+        UIUserInterfaceStyle: Dark
+        # Playfish usually lives on the home network over plain HTTP.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Playfish plays videos from your Playfish server on your network.

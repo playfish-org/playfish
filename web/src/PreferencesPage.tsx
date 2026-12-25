@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ErrorState, Loading, PageHeader, Toggle } from "../src/components/ui";
 import { errorMessage } from "../src/lib/format";
 import { api, QUALITIES, type Prefs, type SubtitleMode } from "./api";
+import { androidTvApp, bridge, setTvMode, tvMode } from "./tv";
 
 /** Languages to choose from (ISO 639-2 codes, as Playfish reads them from files). */
 const LANGUAGES: [string, string][] = [
@@ -100,6 +101,15 @@ export default function PreferencesPage() {
           </label>
         </div>
         <Toggle checked={p.autoplay_next} onChange={(v) => void set({ autoplay_next: v })} label="Play the next episode by itself (after a 10-second countdown)" />
+      </section>
+      <section className="panel">
+        <h3>This device</h3>
+        <Toggle checked={tvMode()} onChange={(on) => setTvMode(on)} label="TV layout: bigger, and driven with a remote's arrow keys (on by itself on TVs)" />
+        {androidTvApp() && (
+          <button className="btn" onClick={() => bridge()?.changeServer()}>
+            Change Playfish's address…
+          </button>
+        )}
       </section>
       {error && <div className="form-error">{error}</div>}
     </div>
