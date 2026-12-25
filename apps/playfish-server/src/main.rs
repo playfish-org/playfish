@@ -6,10 +6,12 @@
 mod api;
 mod db;
 mod error;
+mod hwaccel;
 mod library;
 mod state;
 mod static_files;
 mod stream;
+mod subtitles;
 mod transcode;
 
 use anyhow::Context;
@@ -35,6 +37,10 @@ async fn main() -> anyhow::Result<()> {
     let pool = db::connect(&config_dir).await?;
     let state = state::AppState::new(pool, &config_dir).await?;
     library::start(state.clone());
+    {
+        let s = state.clone();
+        tokio::spawn(async move { s.test_gpus().await });
+    }
 
     let app = Router::new()
         .nest("/api", api::router())

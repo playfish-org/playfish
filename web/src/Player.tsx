@@ -3,9 +3,10 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loading, Spinner } from "../src/components/ui";
 import { episodeCode, errorMessage } from "../src/lib/format";
-import { api, type Caps, type PlaybackInfo, type SaveProgress } from "./api";
+import { api, QUALITIES, type Caps, type Choice, type PlaybackInfo, type Prefs, type SaveProgress, type Tracks } from "./api";
 import { browserCaps, nativeHls } from "./caps";
 import { clock } from "./shared";
+import { activeCues, parseVtt, type Cue } from "./vtt";
 
 /** How often the position is saved while playing. */
 const SAVE_EVERY_MS = 10_000;
@@ -24,10 +25,12 @@ export default function Player() {
   const sid = seriesId ?? episode.data?.series_id ?? null;
   const series = useQuery({ queryKey: ["series", sid], queryFn: () => api.seriesDetail(sid!), enabled: isEpisode && !!sid });
   const saved = useQuery({ queryKey: ["progress", kind, n], queryFn: () => api.progress(isMovie ? "movie" : "episode", n), staleTime: 0, enabled: isMovie || isEpisode });
+  const tracks = useQuery({ queryKey: ["tracks", kind, n], queryFn: () => api.tracks(isMovie ? "movie" : "episode", n), enabled: isMovie || isEpisode, retry: false });
+  const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs });
 
   if (!isMovie && !isEpisode) return <Navigate to="/" replace />;
   const details = isMovie ? movie : episode;
-  if (details.isPending || saved.isPending || (isEpisode && !!sid && series.isPending)) return <div className="pf-player"><Loading /></div>;
+  if (details.isPending || saved.isPending || tracks.isPending || prefs.isPending || (isEpisode && !!sid && series.isPending)) return <div className="pf-player"><Loading /></div>;
   if (details.isError) return <div className="pf-player"><div className="pf-player-msg">Couldn't load this: {String(details.error)}</div></div>;
 
   let meta: SaveProgress & { title: string; subtitle: string };
@@ -48,7 +51,51 @@ export default function Player() {
   }
   const p = saved.data;
   const start = search.get("from") === "0" ? 0 : p && !p.watched && p.position >= RESUME_MIN && p.position < p.duration - RESUME_MIN ? p.position : 0;
-  return <Video key={`${kind}:${n}`} kind={isMovie ? "movie" : "episode"} id={n} start={start} meta={meta} next={next} seriesId={meta.series_id ?? null} />;
+  const t: Tracks = tracks.data ?? { duration: 0, audio: [], subtitles: [] };
+  const pr: Prefs = prefs.data ?? { audio_language: null, subtitle_language: null, subtitle_mode: "forced", subtitle_size: "medium", quality: "original", autoplay_next: true };
+  return (
+    <Video
+      key={`${kind}:${n}`}
+      kind={isMovie ? "movie" : "episode"}
+      id={n}
+      start={start}
+      meta={meta}
+      next={next}
+      seriesId={meta.series_id ?? null}
+      tracks={t}
+      prefs={pr}
+      initial={firstChoice(t, pr)}
+    />
+  );
+}
+
+/**
+ * The sound track and subtitles to start with, from someone's preferences: the sound in their
+ * language (else the file's default), and subtitles as their subtitle mode says. Text subtitles
+ * are preferred to pictures, which mean converting the video.
+ */
+export function firstChoice(t: Tracks, p: Prefs): Choice {
+  const audio = (p.audio_language && t.audio.find((a) => a.language === p.audio_language)) || t.audio.find((a) => a.default) || t.audio[0];
+  const lang = p.subtitle_language ?? audio?.language ?? null;
+  const mine = t.subtitles.filter((s) => !lang || s.language === lang).sort((a, b) => Number(b.text) - Number(a.text));
+  const forced = mine.find((s) => s.forced);
+  const full = mine.find((s) => !s.forced && !s.sdh) ?? mine.find((s) => !s.forced);
+  const foreign = !!audio?.language && !!lang && audio.language !== lang;
+  const sub = p.subtitle_mode === "always" ? (full ?? forced) : p.subtitle_mode === "foreign" ? (foreign ? (full ?? forced) : forced) : p.subtitle_mode === "forced" ? forced : undefined;
+  return { audio: audio?.index ?? null, subtitle: sub?.id ?? null, quality: p.quality };
+}
+
+/** What in a choice changes how the file is played (subtitle files beside it don't). */
+const serverKey = (c: Choice) => `${c.audio}|${c.subtitle?.startsWith("e") ? c.subtitle : ""}|${c.quality}`;
+
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+/** Seconds before the next episode starts by itself. */
+const AUTOPLAY_SECONDS = 10;
+
+/** A subtitle cue's text as HTML: escaped, with its line breaks and i/b/u kept. */
+function cueHtml(text: string): string {
+  const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return esc.replace(/&lt;(\/?[ibu])&gt;/g, "<$1>").replace(/\n/g, "<br>");
 }
 
 const svg = (d: string, fill = false) => (
@@ -62,6 +109,7 @@ const PlayerIcons = {
   volume: svg("M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"),
   muted: svg("M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"),
   fullscreen: svg("M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"),
+  settings: svg("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"),
 };
 
 /** Asked for when a file the browser was expected to play won't: convert everything. */
@@ -74,6 +122,9 @@ function Video({
   meta,
   next,
   seriesId,
+  tracks,
+  prefs,
+  initial,
 }: {
   kind: "movie" | "episode";
   id: number;
@@ -81,6 +132,9 @@ function Video({
   meta: SaveProgress & { title: string; subtitle: string };
   next: { id: number; label: string } | null;
   seriesId: number | null;
+  tracks: Tracks;
+  prefs: Prefs;
+  initial: Choice;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -104,6 +158,14 @@ function Video({
   const [ended, setEnded] = useState(false);
   const [resumed, setResumed] = useState(start > 0);
   const [converted, setConverted] = useState(false);
+  const [choice, setChoice] = useState<Choice>(initial);
+  const choiceRef = useRef<Choice>(initial);
+  const [menu, setMenu] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  // Subtitle cues (times in the film), for the subtitles and stream they were read for.
+  const [cues, setCues] = useState<{ key: string; cues: Cue[] }>({ key: "", cues: [] });
+  const subsBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     metaRef.current = meta;
@@ -135,7 +197,7 @@ function Video({
   const open = useCallback(
     async (at: number, caps?: Caps) => {
       try {
-        adopt(await api.playback(kind, id, at, caps ?? browserCaps()), at);
+        adopt(await api.playback(kind, id, at, caps ?? browserCaps(), choiceRef.current), at);
       } catch (e) {
         setError(errorMessage(e));
       }
@@ -157,7 +219,7 @@ function Video({
   // Start, and stop the conversion on leaving.
   useEffect(() => {
     api
-      .playback(kind, id, start, browserCaps())
+      .playback(kind, id, start, browserCaps(), choiceRef.current)
       .then((i) => adopt(i, start))
       .catch((e: unknown) => setError(errorMessage(e)));
     return () => {
@@ -211,6 +273,85 @@ function Video({
     if (v.paused) void v.play();
     else v.pause();
   };
+
+  /** Picks another sound track, subtitles or quality: played afresh from here when it matters. */
+  const change = (next: Partial<Choice>) => {
+    const was = choiceRef.current;
+    const now = { ...was, ...next };
+    choiceRef.current = now;
+    setChoice(now);
+    setMenu(false);
+    const v = ref.current;
+    if (v && serverKey(was) !== serverKey(now)) {
+      setWaiting(true);
+      void open(filmTime(v));
+    }
+  };
+
+  const subKey = `${choice.subtitle ?? ""}|${current?.session ?? current?.url ?? ""}`;
+  const subTrack = tracks.subtitles.find((t) => t.id === choice.subtitle);
+
+  // Text subtitles: a file beside the video (read once), or a track inside it that the
+  // conversion writes as it goes (read again every few seconds).
+  useEffect(() => {
+    if (!subTrack?.text || !current) return;
+    const key = subKey;
+    let stop = false;
+    let timer: number | undefined;
+    const load = async (url: string, offset: number) => {
+      try {
+        const r = await fetch(url, { credentials: "include" });
+        if (r.ok && !stop) setCues({ key, cues: parseVtt(await r.text(), offset) });
+      } catch {
+        /* try again next time */
+      }
+    };
+    if (subTrack.url) void load(subTrack.url, 0);
+    else if (current.session) {
+      const url = `/api/hls/${current.session}/subs.vtt`;
+      const tick = () => {
+        void load(url, current.start);
+        timer = window.setTimeout(tick, 4000);
+      };
+      tick();
+    }
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [subKey, subTrack, current]);
+
+  // Draw the cues showing now (every frame, without re-rendering the player).
+  useEffect(() => {
+    const list = cues.key === subKey && subTrack?.text ? cues.cues : [];
+    let raf = 0;
+    let last = "";
+    const draw = () => {
+      const v = ref.current;
+      const box = subsBox.current;
+      if (v && box) {
+        const html = activeCues(list, filmTime(v)).map((c) => cueHtml(c.text)).join("<br>");
+        if (html !== last) {
+          box.innerHTML = html ? `<span>${html}</span>` : "";
+          last = html;
+        }
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [cues, subKey, subTrack]);
+
+  // The next episode by itself, after a countdown.
+  useEffect(() => {
+    if (countdown === null) return;
+    if (countdown <= 0) {
+      if (next) navigate(`/play/episode/${next.id}?series=${seriesId ?? ""}`, { replace: true });
+      return;
+    }
+    const t = window.setTimeout(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [countdown, next, seriesId, navigate]);
 
   const seek = (to: number) => {
     const v = ref.current;
@@ -320,6 +461,7 @@ function Video({
             onLoadedMetadata={(e) => {
               if (directSeek.current > 0) e.currentTarget.currentTime = directSeek.current;
               directSeek.current = 0;
+              e.currentTarget.playbackRate = speed;
             }}
             onTimeUpdate={(e) => {
               setTime(filmTime(e.currentTarget));
@@ -343,6 +485,7 @@ function Video({
               void save();
               setPlaying(false);
               setEnded(true);
+              if (next && prefs.autoplay_next) setCountdown(AUTOPLAY_SECONDS);
             }}
             onError={(e) => {
               const err = e.currentTarget.error;
@@ -352,6 +495,7 @@ function Video({
               setError(err?.message ? `${what} (${err.message})` : what);
             }}
           />
+          <div ref={subsBox} className={`pf-subs pf-subs-${prefs.subtitle_size}`} aria-live="off" />
           {waiting && (
             <div className="pf-spinner">
               <Spinner />
@@ -400,10 +544,64 @@ function Video({
               }}
               aria-label="Volume"
             />
+            <button className={menu ? "icon-btn on" : "icon-btn"} onClick={() => setMenu((m) => !m)} aria-label="Sound, subtitles and quality" aria-expanded={menu}>
+              {PlayerIcons.settings}
+            </button>
             <button className="icon-btn" onClick={fullscreen} aria-label="Full screen">
               {PlayerIcons.fullscreen}
             </button>
           </div>
+          {menu && (
+            <div className="pf-menu" role="dialog" aria-label="Sound, subtitles and quality">
+              {tracks.audio.length > 1 && (
+                <section>
+                  <h4>Sound</h4>
+                  {tracks.audio.map((a) => (
+                    <button key={a.index} className={choice.audio === a.index ? "on" : ""} onClick={() => change({ audio: a.index })}>
+                      {a.label}
+                    </button>
+                  ))}
+                </section>
+              )}
+              <section>
+                <h4>Subtitles</h4>
+                <button className={choice.subtitle === null ? "on" : ""} onClick={() => change({ subtitle: null })}>
+                  Off
+                </button>
+                {tracks.subtitles.map((t) => (
+                  <button key={t.id} className={choice.subtitle === t.id ? "on" : ""} onClick={() => change({ subtitle: t.id })} title={t.text ? undefined : "Drawn into the picture: the video is converted"}>
+                    {t.label}
+                    {!t.text && <span className="muted small"> · drawn in</span>}
+                  </button>
+                ))}
+              </section>
+              <section>
+                <h4>Quality</h4>
+                {QUALITIES.map(([q, label]) => (
+                  <button key={q} className={choice.quality === q ? "on" : ""} onClick={() => change({ quality: q })}>
+                    {label}
+                  </button>
+                ))}
+              </section>
+              <section>
+                <h4>Speed</h4>
+                <div className="pf-speeds">
+                  {SPEEDS.map((x) => (
+                    <button
+                      key={x}
+                      className={speed === x ? "on" : ""}
+                      onClick={() => {
+                        setSpeed(x);
+                        if (ref.current) ref.current.playbackRate = x;
+                      }}
+                    >
+                      {x === 1 ? "Normal" : `${x}×`}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
         </>
       )}
       {resumed && !error && (
@@ -425,11 +623,18 @@ function Video({
       )}
       {ended && next && (
         <div className="pf-next">
-          <span className="muted small">Up next</span>
+          <span className="muted small">{countdown !== null ? `Up next in ${countdown} s` : "Up next"}</span>
           <strong>{next.label}</strong>
-          <Link to={`/play/episode/${next.id}?series=${seriesId ?? ""}`} replace className="btn btn-primary">
-            ▶ Play next episode
-          </Link>
+          <div className="pf-next-actions">
+            <Link to={`/play/episode/${next.id}?series=${seriesId ?? ""}`} replace className="btn btn-primary">
+              ▶ Play now
+            </Link>
+            {countdown !== null && (
+              <button className="btn" onClick={() => setCountdown(null)}>
+                Cancel
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

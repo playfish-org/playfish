@@ -40,8 +40,13 @@ pub fn router() -> Router<AppState> {
         .route("/stream/episode/{id}", get(stream_episode))
         .route("/stream/track/{album}/{track}", get(stream_track))
         .route("/playback/{kind}/{id}", post(playback))
+        .route("/tracks/{kind}/{id}", get(tracks))
+        .route("/subtitles/{kind}/{id}/{file}", get(subtitle_file))
+        .route("/prefs", get(get_prefs).put(put_prefs))
         .route("/hls/{session}", axum::routing::delete(stop_hls))
         .route("/hls/{session}/{file}", get(hls_file))
+        .route("/settings/gpu", get(gpu_settings).put(set_gpu))
+        .route("/settings/gpu/test", post(test_gpus))
         .route("/progress", get(continue_watching))
         .route("/progress/all", get(all_progress))
         .route("/progress/{kind}/{id}", put(save_progress).get(progress))
@@ -287,6 +292,145 @@ struct PlaybackReq {
     start: f64,
     #[serde(default)]
     caps: crate::transcode::Caps,
+    #[serde(default)]
+    choice: crate::transcode::Choice,
+}
+
+/// A movie's or an episode's file, as this container sees it, and its direct stream URL.
+async fn media_file(s: &AppState, kind: &str, id: i64) -> AppResult<(std::path::PathBuf, String)> {
+    let client = s.client().await?;
+    let (file, direct_url) = match kind {
+        "movie" => (client.movie(id).await?.file, format!("/api/stream/movie/{id}")),
+        "episode" => (client.episode(id).await?.file, format!("/api/stream/episode/{id}")),
+        _ => return Err(AppError::NotFound),
+    };
+    Ok((s.local_path(&file.ok_or(AppError::NotFound)?.path), direct_url))
+}
+
+async fn probe_of(path: &std::path::Path) -> AppResult<crate::transcode::Probe> {
+    crate::transcode::probe(path).await.map_err(|e| {
+        tracing::warn!("probe {}: {e:#}", path.display());
+        AppError::NotFound
+    })
+}
+
+#[derive(Serialize)]
+struct AudioTrack {
+    index: u32,
+    label: String,
+    language: Option<String>,
+    codec: String,
+    channels: u32,
+    default: bool,
+}
+
+#[derive(Serialize)]
+struct SubtitleTrack {
+    /// "e<index>" for a track inside the file, "f<n>" for a file beside it.
+    id: String,
+    label: String,
+    language: Option<String>,
+    forced: bool,
+    sdh: bool,
+    default: bool,
+    /// Text (shown over the video); pictures are drawn into it, which means converting.
+    text: bool,
+    /// Where the WebVTT is, for files beside the video.
+    url: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Tracks {
+    duration: f64,
+    audio: Vec<AudioTrack>,
+    subtitles: Vec<SubtitleTrack>,
+}
+
+fn lang_label(code: Option<&str>) -> String {
+    code.and_then(crate::subtitles::language_name).map(String::from).or_else(|| code.filter(|c| *c != "und").map(str::to_uppercase)).unwrap_or_else(|| "Unknown".into())
+}
+
+/// The sound tracks and subtitles of a movie or an episode.
+async fn tracks(State(s): State<AppState>, _u: CurrentUser, Path((kind, id)): Path<(String, i64)>) -> AppResult<Json<Tracks>> {
+    let (path, _) = media_file(&s, &kind, id).await?;
+    let probe = probe_of(&path).await?;
+    let audio = probe
+        .audio
+        .iter()
+        .map(|a| {
+            let ch = match a.channels {
+                1 => "Mono".to_string(),
+                2 => "Stereo".to_string(),
+                6 => "5.1".to_string(),
+                8 => "7.1".to_string(),
+                n => format!("{n} ch"),
+            };
+            AudioTrack {
+                label: format!("{} ({} {ch})", lang_label(a.language.as_deref()), crate::transcode::codec_name(&a.codec)),
+                index: a.index,
+                language: a.language.as_deref().and_then(crate::subtitles::language_code).or(a.language.clone()),
+                codec: a.codec.clone(),
+                channels: a.channels,
+                default: a.default,
+            }
+        })
+        .collect();
+    let mut subtitles: Vec<SubtitleTrack> = probe
+        .subtitles
+        .iter()
+        .map(|t| {
+            let mut label = lang_label(t.language.as_deref());
+            if let Some(title) = t.title.as_deref().filter(|x| !x.trim().is_empty() && !x.eq_ignore_ascii_case(&label)) {
+                label = format!("{label} – {title}");
+            } else if t.forced {
+                label.push_str(" (forced)");
+            }
+            let sdh = t.title.as_deref().is_some_and(|x| { let l = x.to_lowercase(); l.contains("sdh") || l.contains("hearing") });
+            SubtitleTrack {
+                id: format!("e{}", t.index),
+                label,
+                language: t.language.as_deref().and_then(crate::subtitles::language_code).or(t.language.clone()),
+                forced: t.forced,
+                sdh,
+                default: t.default,
+                text: t.text,
+                url: None,
+            }
+        })
+        .collect();
+    let side = tokio::task::spawn_blocking({ let p = path.clone(); move || crate::subtitles::sidecars(&p) }).await.map_err(|e| AppError::Internal(e.into()))?;
+    for (n, f) in side.iter().enumerate() {
+        let mut label = lang_label(f.language.as_deref());
+        if f.forced {
+            label.push_str(" (forced)");
+        } else if f.sdh {
+            label.push_str(" (SDH)");
+        }
+        subtitles.push(SubtitleTrack {
+            id: format!("f{n}"),
+            label: format!("{label} – file"),
+            language: f.language.clone(),
+            forced: f.forced,
+            sdh: f.sdh,
+            default: false,
+            text: true,
+            url: Some(format!("/api/subtitles/{kind}/{id}/{n}.vtt")),
+        });
+    }
+    Ok(Json(Tracks { duration: probe.duration, audio, subtitles }))
+}
+
+/// A subtitle file beside a movie or an episode, as WebVTT.
+async fn subtitle_file(State(s): State<AppState>, _u: CurrentUser, Path((kind, id, file)): Path<(String, i64, String)>) -> AppResult<Response> {
+    let n: usize = file.strip_suffix(".vtt").and_then(|n| n.parse().ok()).ok_or(AppError::NotFound)?;
+    let (path, _) = media_file(&s, &kind, id).await?;
+    let side = tokio::task::spawn_blocking(move || crate::subtitles::sidecars(&path)).await.map_err(|e| AppError::Internal(e.into()))?;
+    let f = side.get(n).ok_or(AppError::NotFound)?;
+    let vtt = crate::subtitles::to_vtt(&f.path, None).await.map_err(|e| {
+        tracing::warn!("subtitles {}: {e:#}", f.path.display());
+        AppError::NotFound
+    })?;
+    Ok(([(header::CONTENT_TYPE, "text/vtt; charset=utf-8"), (header::CACHE_CONTROL, "private, max-age=3600")], vtt).into_response())
 }
 
 #[derive(Serialize)]
@@ -305,30 +449,26 @@ struct PlaybackInfo {
 /// How to play a movie or an episode in this browser, from `start` seconds: as it is, or
 /// through a new conversion.
 async fn playback(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>, Json(b): Json<PlaybackReq>) -> AppResult<Json<PlaybackInfo>> {
-    let client = s.client().await?;
-    let (file, direct_url) = match kind.as_str() {
-        "movie" => (client.movie(id).await?.file, format!("/api/stream/movie/{id}")),
-        "episode" => (client.episode(id).await?.file, format!("/api/stream/episode/{id}")),
-        _ => return Err(AppError::NotFound),
-    };
-    let path = s.local_path(&file.ok_or(AppError::NotFound)?.path);
-    let probe = crate::transcode::probe(&path).await.map_err(|e| {
-        tracing::warn!("probe {}: {e:#}", path.display());
-        AppError::NotFound
-    })?;
-    let plan = crate::transcode::plan(&probe, &path, &b.caps);
+    let (path, direct_url) = media_file(&s, &kind, id).await?;
+    let probe = probe_of(&path).await?;
+    let plan = crate::transcode::plan(&probe, &path, &b.caps, &b.choice);
     let start = b.start.clamp(0.0, (probe.duration - 1.0).max(0.0));
     if plan.direct {
         return Ok(Json(PlaybackInfo { mode: "direct", url: direct_url, session: None, start, duration: probe.duration, summary: plan.summary, video: plan.video, audio: plan.audio }));
     }
-    let session = s.transcodes.start(u.user_id, format!("{kind}:{id}"), &path, &probe, &plan, start).await.map_err(AppError::Internal)?;
+    let accel = s.accel().await.filter(|_| plan.video == crate::transcode::Video::Convert);
+    let session = s.transcodes.start(u.user_id, format!("{kind}:{id}"), &path, &probe, &plan, start, accel.as_ref()).await.map_err(AppError::Internal)?;
+    let summary = match &accel {
+        Some(a) => format!("{} (on the {})", plan.summary, a.kind.label()),
+        None => plan.summary,
+    };
     Ok(Json(PlaybackInfo {
         mode: "hls",
         url: format!("/api/hls/{}/index.m3u8", session.id),
         session: Some(session.id.clone()),
         start,
         duration: probe.duration,
-        summary: plan.summary,
+        summary,
         video: plan.video,
         audio: plan.audio,
     }))
@@ -361,6 +501,120 @@ async fn stop_hls(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(s
         s.transcodes.stop(&sid).await;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ------------------------------------------------------------------ playback preferences
+
+/// Someone's playback preferences. Languages are ISO 639-2 codes ("eng").
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct Prefs {
+    audio_language: Option<String>,
+    subtitle_language: Option<String>,
+    /// off | forced (only forced subtitles, e.g. for foreign lines) | foreign (when the sound
+    /// isn't in the subtitle language) | always
+    subtitle_mode: String,
+    /// small | medium | large
+    subtitle_size: String,
+    quality: crate::transcode::Quality,
+    autoplay_next: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            audio_language: None,
+            subtitle_language: None,
+            subtitle_mode: "forced".into(),
+            subtitle_size: "medium".into(),
+            quality: crate::transcode::Quality::Original,
+            autoplay_next: true,
+        }
+    }
+}
+
+async fn get_prefs(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Prefs>> {
+    let json: Option<String> = sqlx::query_scalar("SELECT prefs FROM prefs WHERE user_id = ?").bind(u.user_id).fetch_optional(&s.db).await?;
+    Ok(Json(json.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()))
+}
+
+async fn put_prefs(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<Prefs>) -> AppResult<Json<Prefs>> {
+    if !["off", "forced", "foreign", "always"].contains(&b.subtitle_mode.as_str()) || !["small", "medium", "large"].contains(&b.subtitle_size.as_str()) {
+        return Err(bad("unknown subtitle mode or size"));
+    }
+    sqlx::query("INSERT INTO prefs (user_id, prefs, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET prefs = excluded.prefs, updated_at = excluded.updated_at")
+        .bind(u.user_id)
+        .bind(serde_json::to_string(&b).map_err(|e| AppError::Internal(e.into()))?)
+        .bind(db::now())
+        .execute(&s.db)
+        .await?;
+    Ok(Json(b))
+}
+
+// ------------------------------------------------------------------ GPU settings (admins)
+
+#[derive(Serialize)]
+struct GpuView {
+    #[serde(flatten)]
+    state: crate::state::GpuState,
+    /// Render devices in the container.
+    devices: Vec<String>,
+    /// What video is converted on now (None: the CPU).
+    active: Option<crate::hwaccel::Accel>,
+    active_label: String,
+}
+
+fn admin(u: &User) -> AppResult<()> {
+    if u.role == "admin" { Ok(()) } else { Err(AppError::Forbidden) }
+}
+
+async fn gpu_view(s: &AppState) -> GpuView {
+    let active = s.accel().await;
+    GpuView {
+        state: s.gpu.read().await.clone(),
+        devices: crate::hwaccel::render_devices(),
+        active_label: active.as_ref().map_or("CPU".to_string(), |a| match &a.device {
+            Some(d) => format!("{} ({d})", a.kind.label()),
+            None => a.kind.label().to_string(),
+        }),
+        active,
+    }
+}
+
+async fn gpu_settings(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<GpuView>> {
+    admin(&u)?;
+    Ok(Json(gpu_view(&s).await))
+}
+
+#[derive(Deserialize)]
+struct SetGpu {
+    mode: crate::hwaccel::Mode,
+    #[serde(default)]
+    device: Option<String>,
+}
+
+async fn set_gpu(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<SetGpu>) -> AppResult<Json<GpuView>> {
+    admin(&u)?;
+    let device = b.device.filter(|d| !d.is_empty());
+    if let Some(d) = &device
+        && !crate::hwaccel::render_devices().contains(d)
+    {
+        return Err(bad(format!("{d} isn't a GPU in Playfish's container")));
+    }
+    db::set_setting(&s.db, "transcode_hw", b.mode.as_str()).await?;
+    db::set_setting(&s.db, "transcode_hw_device", device.as_deref().unwrap_or("")).await?;
+    {
+        let mut g = s.gpu.write().await;
+        g.mode = b.mode;
+        g.device = device;
+    }
+    Ok(Json(gpu_view(&s).await))
+}
+
+async fn test_gpus(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<GpuView>> {
+    admin(&u)?;
+    s.test_gpus().await;
+    Ok(Json(gpu_view(&s).await))
 }
 
 // ------------------------------------------------------------------ where people are

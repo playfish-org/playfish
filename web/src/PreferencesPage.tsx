@@ -1,0 +1,107 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ErrorState, Loading, PageHeader, Toggle } from "../src/components/ui";
+import { errorMessage } from "../src/lib/format";
+import { api, QUALITIES, type Prefs, type SubtitleMode } from "./api";
+
+/** Languages to choose from (ISO 639-2 codes, as Playfish reads them from files). */
+const LANGUAGES: [string, string][] = [
+  ["eng", "English"], ["spa", "Spanish"], ["fre", "French"], ["ger", "German"], ["ita", "Italian"], ["por", "Portuguese"],
+  ["dut", "Dutch"], ["swe", "Swedish"], ["nor", "Norwegian"], ["dan", "Danish"], ["fin", "Finnish"], ["ice", "Icelandic"],
+  ["pol", "Polish"], ["cze", "Czech"], ["hun", "Hungarian"], ["rum", "Romanian"], ["gre", "Greek"], ["tur", "Turkish"],
+  ["rus", "Russian"], ["ukr", "Ukrainian"], ["ara", "Arabic"], ["heb", "Hebrew"], ["hin", "Hindi"], ["tha", "Thai"],
+  ["vie", "Vietnamese"], ["ind", "Indonesian"], ["chi", "Chinese"], ["jpn", "Japanese"], ["kor", "Korean"],
+];
+
+const MODES: [SubtitleMode, string][] = [
+  ["off", "Off"],
+  ["forced", "Only forced subtitles (lines in another language)"],
+  ["foreign", "When the sound is in another language"],
+  ["always", "Always"],
+];
+
+export default function PreferencesPage() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["prefs"], queryFn: api.prefs });
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  if (q.isPending) return <Loading />;
+  if (q.isError) return <ErrorState error={q.error} retry={() => void q.refetch()} />;
+  const p = q.data;
+  const set = async (change: Partial<Prefs>) => {
+    setError(null);
+    setSaved(false);
+    try {
+      qc.setQueryData(["prefs"], await api.setPrefs({ ...p, ...change }));
+      setSaved(true);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const lang = (value: string | null, onChange: (v: string | null) => void, none: string) => (
+    <select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">{none}</option>
+      {LANGUAGES.map(([code, name]) => (
+        <option key={code} value={code}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <div className="page">
+      <PageHeader title="Preferences" subtitle={saved ? "Saved" : "How Playfish plays things for you"} />
+      <section className="panel">
+        <h3>Sound and subtitles</h3>
+        <div className="form-grid">
+          <label className="field">
+            <span className="field-label">Sound language</span>
+            {lang(p.audio_language, (v) => void set({ audio_language: v }), "The file's own choice")}
+            <small className="muted">The sound track to pick when a file has several.</small>
+          </label>
+          <label className="field">
+            <span className="field-label">Subtitle language</span>
+            {lang(p.subtitle_language, (v) => void set({ subtitle_language: v }), "The same as the sound")}
+          </label>
+          <label className="field">
+            <span className="field-label">Show subtitles</span>
+            <select value={p.subtitle_mode} onChange={(e) => void set({ subtitle_mode: e.target.value as SubtitleMode })}>
+              {MODES.map(([m, label]) => (
+                <option key={m} value={m}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Subtitle size</span>
+            <select value={p.subtitle_size} onChange={(e) => void set({ subtitle_size: e.target.value as Prefs["subtitle_size"] })}>
+              <option value="small">Small</option>
+              <option value="medium">Medium</option>
+              <option value="large">Large</option>
+            </select>
+          </label>
+        </div>
+        <p className="muted small">You can always pick another sound track or subtitles in the player (the ⚙ button).</p>
+      </section>
+      <section className="panel">
+        <h3>Playing</h3>
+        <div className="form-grid">
+          <label className="field">
+            <span className="field-label">Quality</span>
+            <select value={p.quality} onChange={(e) => void set({ quality: e.target.value as Prefs["quality"] })}>
+              {QUALITIES.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <small className="muted">Original plays files as they are when your browser can. Lower ones convert to save bandwidth, for watching away from home.</small>
+          </label>
+        </div>
+        <Toggle checked={p.autoplay_next} onChange={(v) => void set({ autoplay_next: v })} label="Play the next episode by itself (after a 10-second countdown)" />
+      </section>
+      {error && <div className="form-error">{error}</div>}
+    </div>
+  );
+}

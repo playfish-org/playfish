@@ -7,11 +7,12 @@
 //! starts a new session there. ffmpeg is paused when it gets well ahead of the viewer, and a
 //! session nobody has asked anything of for a minute is stopped and its folder removed.
 
+use crate::hwaccel::{self, Accel};
 use anyhow::{bail, Context};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::process::Child;
@@ -36,6 +37,26 @@ pub struct Probe {
     pub container: String,
     pub video: Option<VideoStream>,
     pub audio: Vec<AudioStream>,
+    pub subtitles: Vec<SubtitleStream>,
+    /// The whole file's bit rate, bits/s (0: unknown).
+    pub bit_rate: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SubtitleStream {
+    pub index: u32,
+    pub codec: String,
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub forced: bool,
+    pub default: bool,
+    /// Text (shown over the video) rather than pictures (burned into it).
+    pub text: bool,
+}
+
+/// Subtitle codecs that are text; the rest (PGS, DVD, DVB) are pictures.
+fn text_subtitles(codec: &str) -> bool {
+    matches!(codec, "subrip" | "srt" | "ass" | "ssa" | "webvtt" | "mov_text" | "text")
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +89,7 @@ struct FfprobeOut {
 struct FfFormat {
     format_name: String,
     duration: Option<String>,
+    bit_rate: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -114,11 +136,31 @@ fn parse_probe(json: &[u8]) -> anyhow::Result<Probe> {
             default: disp(s, "default"),
         })
         .collect();
+    let subtitles = out
+        .streams
+        .iter()
+        .filter(|s| s.codec_type.as_deref() == Some("subtitle"))
+        .map(|s| {
+            let codec = s.codec_name.clone().unwrap_or_default();
+            let title = s.tags.get("title").cloned();
+            SubtitleStream {
+                index: s.index,
+                text: text_subtitles(&codec),
+                forced: disp(s, "forced") || title.as_deref().is_some_and(|t| t.to_lowercase().contains("forced")),
+                default: disp(s, "default"),
+                language: s.tags.get("language").cloned(),
+                title,
+                codec,
+            }
+        })
+        .collect();
     Ok(Probe {
         duration: out.format.duration.and_then(|d| d.parse().ok()).unwrap_or(0.0),
+        bit_rate: out.format.bit_rate.and_then(|b| b.parse().ok()).unwrap_or(0),
         container: out.format.format_name,
         video,
         audio,
+        subtitles,
     })
 }
 
@@ -194,11 +236,70 @@ pub struct Plan {
     /// The audio stream used (ffprobe's index).
     #[serde(skip)]
     pub audio_index: Option<u32>,
+    /// A picture subtitle stream burned into the video.
+    #[serde(skip)]
+    pub burn: Option<u32>,
+    /// A text subtitle stream written beside the segments as WebVTT (subs.vtt).
+    #[serde(skip)]
+    pub text_sub: Option<u32>,
+    /// Converted video is at most this wide…
+    #[serde(skip)]
+    pub max_width: u32,
+    /// …and this many kbit/s.
+    #[serde(skip)]
+    pub max_kbps: u32,
     /// Said to the viewer: what's being done and why.
     pub summary: String,
 }
 
-fn codec_name(c: &str) -> String {
+/// The quality someone asked for: the file as it is, or a cap on size and bit rate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+pub enum Quality {
+    #[default]
+    #[serde(rename = "original")]
+    Original,
+    #[serde(rename = "1080p-20")]
+    P1080High,
+    #[serde(rename = "1080p-12")]
+    P1080,
+    #[serde(rename = "1080p-8")]
+    P1080Low,
+    #[serde(rename = "720p-4")]
+    P720,
+    #[serde(rename = "720p-2")]
+    P720Low,
+    #[serde(rename = "480p-1.5")]
+    P480,
+}
+
+impl Quality {
+    /// (width, kbit/s), None for the original.
+    pub fn cap(self) -> Option<(u32, u32)> {
+        match self {
+            Quality::Original => None,
+            Quality::P1080High => Some((1920, 20_000)),
+            Quality::P1080 => Some((1920, 12_000)),
+            Quality::P1080Low => Some((1920, 8_000)),
+            Quality::P720 => Some((1280, 4_000)),
+            Quality::P720Low => Some((1280, 2_000)),
+            Quality::P480 => Some((854, 1_500)),
+        }
+    }
+}
+
+/// What someone picked: a sound track, subtitles inside the file, a quality.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    /// ffprobe's index of the audio stream (None: the default).
+    pub audio: Option<u32>,
+    /// ffprobe's index of a subtitle stream inside the file. (Subtitle files beside it
+    /// don't change how the video is played.)
+    pub subtitle: Option<u32>,
+    pub quality: Quality,
+}
+
+pub fn codec_name(c: &str) -> String {
     match c {
         "h264" => "H.264".into(),
         "hevc" => "HEVC".into(),
@@ -228,9 +329,9 @@ fn pick_audio(p: &Probe) -> Option<&AudioStream> {
     p.audio.iter().find(|a| a.default).or_else(|| p.audio.first())
 }
 
-pub fn plan(p: &Probe, path: &Path, caps: &Caps) -> Plan {
+pub fn plan(p: &Probe, path: &Path, caps: &Caps, choice: &Choice) -> Plan {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    let audio = pick_audio(p);
+    let audio = choice.audio.and_then(|i| p.audio.iter().find(|a| a.index == i)).or_else(|| pick_audio(p));
     let ten_bit = |v: &VideoStream| v.pix_fmt.contains("10") || v.pix_fmt.contains("12");
     // Video the browser decodes as it is.
     let video_ok = p.video.as_ref().is_none_or(|v| match v.codec.as_str() {
@@ -250,10 +351,20 @@ pub fn plan(p: &Probe, path: &Path, caps: &Caps) -> Plan {
         "opus" => caps.opus,
         _ => false,
     });
+    // Browsers play a file's first sound track: another one needs repackaging.
+    let first_audio = audio.is_none_or(|a| p.audio.first().is_some_and(|f| f.index == a.index));
+    let subtitle = choice.subtitle.and_then(|i| p.subtitles.iter().find(|s| s.index == i));
+    let burn = subtitle.filter(|s| !s.text).map(|s| s.index);
+    let text_sub = subtitle.filter(|s| s.text).map(|s| s.index);
+    // A lower quality than the file's: converted down to it.
+    let (max_width, max_kbps, capped) = match (choice.quality.cap(), &p.video) {
+        (Some((w, kbps)), Some(v)) => (w, kbps, v.width > w || p.bit_rate > u64::from(kbps) * 1000),
+        _ => (MAX_WIDTH, 15_000, false),
+    };
     let container_ok = matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "webm");
     let video = match &p.video {
         None => Video::None,
-        Some(_) if video_copy => Video::Copy,
+        Some(_) if video_copy && burn.is_none() && !capped => Video::Copy,
         Some(_) => Video::Convert,
     };
     let audio_mode = match audio {
@@ -261,7 +372,7 @@ pub fn plan(p: &Probe, path: &Path, caps: &Caps) -> Plan {
         Some(_) if audio_ok => Audio::Copy,
         Some(_) => Audio::Convert,
     };
-    let direct = container_ok && video_ok && audio_ok;
+    let direct = container_ok && video_ok && audio_ok && first_audio && burn.is_none() && text_sub.is_none() && !capped;
     let summary = if direct {
         "Playing the file as it is".to_string()
     } else {
@@ -274,100 +385,150 @@ pub fn plan(p: &Probe, path: &Path, caps: &Caps) -> Plan {
             if v.hdr {
                 from.push_str(" HDR");
             }
-            let to = if v.width > MAX_WIDTH { "1080p H.264" } else { "H.264" };
+            let to = if capped {
+                format!("{}p H.264 at {} Mbit/s", resolution(max_width), f64::from(max_kbps) / 1000.0)
+            } else if v.width > MAX_WIDTH {
+                "1080p H.264".to_string()
+            } else {
+                "H.264".to_string()
+            };
             parts.push(format!("video {from} → {to}"));
         }
         if let (Audio::Convert, Some(a)) = (audio_mode, audio) {
             parts.push(format!("sound {} {} → AAC stereo", codec_name(&a.codec), channels(a.channels)));
         }
-        if parts.is_empty() { format!("Repackaging the {} file for your browser", ext.to_uppercase()) } else { format!("Converting {}", parts.join(", ")) }
+        let mut s = if parts.is_empty() { format!("Repackaging the {} file for your browser", ext.to_uppercase()) } else { format!("Converting {}", parts.join(", ")) };
+        if burn.is_some() {
+            s.push_str(", with the subtitles drawn in");
+        }
+        s
     };
-    Plan { direct, video, audio: audio_mode, audio_index: audio.map(|a| a.index), summary }
+    Plan { direct, video, audio: audio_mode, audio_index: audio.map(|a| a.index), burn, text_sub, max_width, max_kbps, summary }
 }
 
-/// ffmpeg's arguments for an HLS session into `dir`, from `start` seconds.
-pub fn ffmpeg_args(input: &Path, probe: &Probe, plan: &Plan, start: f64, dir: &Path) -> Vec<String> {
-    let mut a: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "error".into(), "-nostdin".into(), "-y".into()];
+/// "1080", "720", "480" for a width.
+fn resolution(width: u32) -> u32 {
+    match width {
+        w if w >= 1920 => 1080,
+        w if w >= 1280 => 720,
+        _ => 480,
+    }
+}
+
+/// ffmpeg's arguments for an HLS session into `dir`, from `start` seconds; video that's
+/// converted is converted on `accel` when there is one.
+pub fn ffmpeg_args(input: &Path, probe: &Probe, plan: &Plan, start: f64, dir: &Path, accel: Option<&Accel>) -> Vec<String> {
+    let s = |x: &str| x.to_string();
+    let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y"].map(s).to_vec();
+    let accel = accel.filter(|_| plan.video == Video::Convert);
     if plan.video == Video::Copy {
-        a.extend(["-fflags".into(), "+genpts".into()]);
+        a.extend(["-fflags", "+genpts"].map(s));
+    }
+    if let Some(acc) = accel {
+        a.extend(hwaccel::input_args(acc));
     }
     if start > 0.0 {
-        a.extend(["-ss".into(), format!("{start:.3}")]);
+        a.extend([s("-ss"), format!("{start:.3}")]);
     }
-    a.extend(["-i".into(), input.display().to_string()]);
-    if let Some(v) = &probe.video {
-        a.extend(["-map".into(), format!("0:{}", v.index)]);
-    }
-    if let Some(i) = plan.audio_index {
-        a.extend(["-map".into(), format!("0:{i}")]);
-    }
-    a.extend(["-sn".into(), "-dn".into(), "-map_metadata".into(), "-1".into(), "-map_chapters".into(), "-1".into()]);
+    a.extend([s("-i"), input.display().to_string()]);
     match (plan.video, &probe.video) {
         (Video::Copy, Some(v)) => {
-            a.extend(["-c:v".into(), "copy".into()]);
+            a.extend([s("-map"), format!("0:{}", v.index), s("-c:v"), s("copy")]);
             if v.codec == "hevc" {
-                a.extend(["-tag:v".into(), "hvc1".into()]);
+                a.extend(["-tag:v", "hvc1"].map(s));
             }
         }
         (Video::Convert, Some(v)) => {
-            let w = v.width.min(MAX_WIDTH);
-            let filter = if v.hdr {
-                // HDR → SDR: to linear light, tone-map, back to BT.709 (and smaller first).
-                format!("zscale=w={w}:h=-2:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
-            } else if v.width > MAX_WIDTH {
-                format!("scale={w}:-2:flags=bicubic,format=yuv420p")
+            let w = even(v.width.min(plan.max_width));
+            let tail = accel.map_or("format=yuv420p", hwaccel::filter_tail);
+            // Smaller, and HDR → SDR (to linear light, tone-map, back to BT.709).
+            let size = if v.hdr {
+                format!("zscale=w={w}:h=-2:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv")
+            } else if v.width > w {
+                format!("scale={w}:-2:flags=bicubic")
             } else {
-                "format=yuv420p".into()
+                String::new()
             };
-            a.extend([
-                "-vf".into(),
-                filter,
-                "-c:v".into(),
-                "libx264".into(),
-                "-preset".into(),
-                "veryfast".into(),
-                "-crf".into(),
-                "21".into(),
-                "-maxrate".into(),
-                "15M".into(),
-                "-bufsize".into(),
-                "30M".into(),
-                "-profile:v".into(),
-                "high".into(),
-                // A keyframe at every segment boundary.
-                "-force_key_frames".into(),
-                format!("expr:gte(t,n_forced*{SEGMENT})"),
-            ]);
+            match plan.burn {
+                // Picture subtitles are drawn on a 16:9 canvas (like a disc player's screen): the
+                // video goes on it letterboxed, the subtitles over it.
+                Some(sub) => {
+                    let h = even(w * 9 / 16);
+                    let fit = format!("scale={w}:{h}:force_original_aspect_ratio=decrease");
+                    let video = if size.is_empty() { fit } else { format!("{size},{fit}") };
+                    a.extend([
+                        s("-filter_complex"),
+                        format!("[0:{}]{video},pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[v];[0:{sub}]scale={w}:{h}[s];[v][s]overlay=eof_action=pass,{tail}[out]", v.index),
+                        s("-map"),
+                        s("[out]"),
+                    ]);
+                }
+                None => {
+                    let vf = if size.is_empty() { tail.to_string() } else { format!("{size},{tail}") };
+                    a.extend([s("-map"), format!("0:{}", v.index), s("-vf"), vf]);
+                }
+            }
+            match accel {
+                Some(acc) => a.extend(hwaccel::encoder_args(acc, plan.max_kbps)),
+                None => a.extend([
+                    s("-c:v"),
+                    s("libx264"),
+                    s("-preset"),
+                    s("veryfast"),
+                    s("-crf"),
+                    s("21"),
+                    s("-maxrate"),
+                    format!("{}k", plan.max_kbps),
+                    s("-bufsize"),
+                    format!("{}k", plan.max_kbps * 2),
+                    s("-profile:v"),
+                    s("high"),
+                ]),
+            }
+            // A keyframe at every segment boundary.
+            a.extend([s("-force_key_frames"), format!("expr:gte(t,n_forced*{SEGMENT})")]);
         }
-        _ => a.push("-vn".into()),
+        _ => a.push(s("-vn")),
+    }
+    if let Some(i) = plan.audio_index {
+        a.extend([s("-map"), format!("0:{i}")]);
     }
     match plan.audio {
-        Audio::Copy => a.extend(["-c:a".into(), "copy".into()]),
-        Audio::Convert => a.extend(["-c:a".into(), "aac".into(), "-ac".into(), "2".into(), "-b:a".into(), "192k".into()]),
-        Audio::None => a.push("-an".into()),
+        Audio::Copy => a.extend(["-c:a", "copy"].map(s)),
+        Audio::Convert => a.extend(["-c:a", "aac", "-ac", "2", "-b:a", "192k"].map(s)),
+        Audio::None => a.push(s("-an")),
     }
+    a.extend(["-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1"].map(s));
     a.extend([
-        "-f".into(),
-        "hls".into(),
-        "-hls_time".into(),
+        s("-f"),
+        s("hls"),
+        s("-hls_time"),
         SEGMENT.to_string(),
-        "-hls_list_size".into(),
-        "0".into(),
-        "-hls_playlist_type".into(),
-        "event".into(),
-        "-hls_segment_type".into(),
-        "fmp4".into(),
-        "-hls_fmp4_init_filename".into(),
-        "init.mp4".into(),
-        "-hls_flags".into(),
-        "independent_segments+temp_file".into(),
-        "-start_number".into(),
-        "0".into(),
-        "-hls_segment_filename".into(),
+        s("-hls_list_size"),
+        s("0"),
+        s("-hls_playlist_type"),
+        s("event"),
+        s("-hls_segment_type"),
+        s("fmp4"),
+        s("-hls_fmp4_init_filename"),
+        s("init.mp4"),
+        s("-hls_flags"),
+        s("independent_segments+temp_file"),
+        s("-start_number"),
+        s("0"),
+        s("-hls_segment_filename"),
         dir.join("seg%05d.m4s").display().to_string(),
         dir.join("index.m3u8").display().to_string(),
     ]);
+    // Text subtitles: a second output, written as ffmpeg reads along.
+    if let Some(i) = plan.text_sub {
+        a.extend([s("-map"), format!("0:{i}"), s("-c:s"), s("webvtt"), s("-flush_packets"), s("1"), s("-f"), s("webvtt"), dir.join("subs.vtt").display().to_string()]);
+    }
     a
+}
+
+fn even(n: u32) -> u32 {
+    n & !1
 }
 
 // ------------------------------------------------------------------ sessions
@@ -379,7 +540,12 @@ pub struct Session {
     pub item: String,
     pub dir: PathBuf,
     child: tokio::sync::Mutex<Child>,
-    pid: Option<u32>,
+    /// ffmpeg's process id (0: none).
+    pid: AtomicU32,
+    /// The same session on the CPU, for when the GPU fails before writing anything.
+    fallback: Mutex<Option<Vec<String>>>,
+    /// What's converting: "CPU" or the GPU's name.
+    pub on: Mutex<&'static str>,
     last_access: Mutex<Instant>,
     /// The highest segment asked for.
     wanted: AtomicI64,
@@ -392,7 +558,8 @@ impl Session {
     }
 
     fn signal(&self, stop: bool) {
-        if let Some(pid) = self.pid {
+        let pid = self.pid.load(Ordering::Relaxed);
+        if pid != 0 {
             // SAFETY: kill(2) with our own child's pid.
             unsafe {
                 libc::kill(pid as i32, if stop { libc::SIGSTOP } else { libc::SIGCONT });
@@ -419,6 +586,27 @@ impl Session {
         log.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" / ")
     }
 
+    /// The GPU failed before writing a segment: the same conversion on the CPU. False when
+    /// there's nothing to fall back to.
+    async fn fall_back(&self) -> bool {
+        let Some(args) = self.fallback.lock().unwrap().take() else { return false };
+        tracing::warn!("transcode {}: the GPU failed ({}); converting on the CPU", self.id, self.log_tail());
+        let log = std::fs::OpenOptions::new().append(true).create(true).open(self.dir.join("ffmpeg.log"));
+        let Ok(log) = log else { return false };
+        match spawn_ffmpeg(&args, log) {
+            Ok(child) => {
+                self.pid.store(child.id().unwrap_or(0), Ordering::Relaxed);
+                *self.child.lock().await = child;
+                *self.on.lock().unwrap() = "CPU";
+                true
+            }
+            Err(e) => {
+                tracing::warn!("transcode {}: {e:#}", self.id);
+                false
+            }
+        }
+    }
+
     async fn stop(&self) {
         self.signal(false);
         let _ = self.child.lock().await.kill().await;
@@ -442,9 +630,9 @@ impl Sessions {
         self.map.lock().unwrap().get(id).cloned()
     }
 
-    /// Starts converting `input` from `start`; any session of this person for the same item
-    /// (an earlier seek) is stopped.
-    pub async fn start(&self, user_id: i64, item: String, input: &Path, probe: &Probe, plan: &Plan, start: f64) -> anyhow::Result<Arc<Session>> {
+    /// Starts converting `input` from `start` (video on `accel` when there is one); any
+    /// session of this person for the same item (an earlier seek) is stopped.
+    pub async fn start(&self, user_id: i64, item: String, input: &Path, probe: &Probe, plan: &Plan, start: f64, accel: Option<&Accel>) -> anyhow::Result<Arc<Session>> {
         let old: Vec<Arc<Session>> = {
             let mut map = self.map.lock().unwrap();
             let ids: Vec<String> = map.values().filter(|s| s.user_id == user_id && s.item == item).map(|s| s.id.clone()).collect();
@@ -457,18 +645,15 @@ impl Sessions {
         let dir = self.root.join(&id);
         tokio::fs::create_dir_all(&dir).await.with_context(|| format!("create {}", dir.display()))?;
         let log = std::fs::File::create(dir.join("ffmpeg.log"))?;
-        let args = ffmpeg_args(input, probe, plan, start, &dir);
-        tracing::info!("transcode {id}: {} from {start:.0} s ({})", input.display(), plan.summary);
-        let child = tokio::process::Command::new("ffmpeg")
-            .args(&args)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(log)
-            .kill_on_drop(true)
-            .spawn()
-            .context("can't run ffmpeg (is it installed?)")?;
+        let gpu = accel.filter(|_| plan.video == Video::Convert);
+        let args = ffmpeg_args(input, probe, plan, start, &dir, gpu);
+        let on = gpu.map_or("CPU", |a| a.kind.label());
+        tracing::info!("transcode {id}: {} from {start:.0} s ({}, on the {on})", input.display(), plan.summary);
+        let child = spawn_ffmpeg(&args, log)?;
         let s = Arc::new(Session {
-            pid: child.id(),
+            pid: AtomicU32::new(child.id().unwrap_or(0)),
+            fallback: Mutex::new(gpu.map(|_| ffmpeg_args(input, probe, plan, start, &dir, None))),
+            on: Mutex::new(on),
             child: tokio::sync::Mutex::new(child),
             id: id.clone(),
             user_id,
@@ -517,6 +702,17 @@ impl Sessions {
     }
 }
 
+fn spawn_ffmpeg(args: &[String], log: std::fs::File) -> anyhow::Result<Child> {
+    tokio::process::Command::new("ffmpeg")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(log)
+        .kill_on_drop(true)
+        .spawn()
+        .context("can't run ffmpeg (is it installed?)")
+}
+
 fn random_id() -> String {
     use rand::RngCore;
     let mut b = [0u8; 12];
@@ -538,7 +734,7 @@ pub fn segment_number(name: &str) -> Option<i64> {
 }
 
 pub fn valid_name(name: &str) -> bool {
-    name == "index.m3u8" || name == "init.mp4" || segment_number(name).is_some()
+    name == "index.m3u8" || name == "init.mp4" || name == "subs.vtt" || segment_number(name).is_some()
 }
 
 pub async fn wait_for(s: &Session, name: &str) -> Wait {
@@ -559,6 +755,9 @@ pub async fn wait_for(s: &Session, name: &str) -> Wait {
             // Finished: one more look (it may have just been renamed into place).
             if path.exists() {
                 return Wait::Ready(path);
+            }
+            if !status.success() && s.ready() == 0 && s.fall_back().await {
+                continue;
             }
             return Wait::Failed(if status.success() { "past the end".into() } else { s.log_tail() });
         }
@@ -605,13 +804,13 @@ mod tests {
     #[test]
     fn hevc_hdr_in_chrome_is_converted() {
         let p = bourne();
-        let plan = plan(&p, Path::new("/m/Bourne.mkv"), &chrome());
+        let plan = plan(&p, Path::new("/m/Bourne.mkv"), &chrome(), &Choice::default());
         assert!(!plan.direct);
         assert_eq!((plan.video, plan.audio), (Video::Convert, Audio::Convert));
         assert_eq!(plan.summary, "Converting video HEVC 10-bit HDR → 1080p H.264, sound AC-3 5.1 → AAC stereo");
-        let args = ffmpeg_args(Path::new("/m/Bourne.mkv"), &p, &plan, 60.0, Path::new("/t/s"));
+        let args = ffmpeg_args(Path::new("/m/Bourne.mkv"), &p, &plan, 60.0, Path::new("/t/s"), None);
         let s = args.join(" ");
-        assert!(s.contains("-ss 60.000 -i /m/Bourne.mkv -map 0:0 -map 0:1"));
+        assert!(s.contains("-ss 60.000 -i /m/Bourne.mkv -map 0:0 -vf") && s.contains("-map 0:1 -c:a aac"));
         assert!(s.contains("tonemap=tonemap=hable") && s.contains("zscale=w=1920"));
         assert!(s.contains("-c:a aac -ac 2"));
         assert!(s.ends_with("/t/s/seg%05d.m4s /t/s/index.m3u8"));
@@ -621,11 +820,11 @@ mod tests {
     fn hevc_on_a_mac_is_only_repackaged() {
         let p = bourne();
         let safari = Caps { h264: true, hevc: true, ac3: true, eac3: true, ..Default::default() };
-        let plan = plan(&p, Path::new("/m/Bourne.mkv"), &safari);
+        let plan = plan(&p, Path::new("/m/Bourne.mkv"), &safari, &Choice::default());
         assert_eq!((plan.direct, plan.video, plan.audio), (false, Video::Copy, Audio::Copy));
         assert_eq!(plan.summary, "Repackaging the MKV file for your browser");
-        let s = ffmpeg_args(Path::new("/m/Bourne.mkv"), &p, &plan, 0.0, Path::new("/t/s")).join(" ");
-        assert!(s.contains("-c:v copy -tag:v hvc1 -c:a copy") && !s.contains("-ss"));
+        let s = ffmpeg_args(Path::new("/m/Bourne.mkv"), &p, &plan, 0.0, Path::new("/t/s"), None).join(" ");
+        assert!(s.contains("-c:v copy -tag:v hvc1 -map 0:1 -c:a copy") && !s.contains("-ss"));
     }
 
     #[test]
@@ -634,9 +833,9 @@ mod tests {
             {"index":0,"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p","width":1920,"height":1080},
             {"index":1,"codec_type":"audio","codec_name":"aac","channels":2}]}"#)
         .unwrap();
-        assert!(plan(&p, Path::new("/m/x.mp4"), &chrome()).direct);
+        assert!(plan(&p, Path::new("/m/x.mp4"), &chrome(), &Choice::default()).direct);
         // The same streams in MKV: repackaged, nothing converted.
-        let mkv = plan(&p, Path::new("/m/x.mkv"), &chrome());
+        let mkv = plan(&p, Path::new("/m/x.mkv"), &chrome(), &Choice::default());
         assert_eq!((mkv.direct, mkv.video, mkv.audio), (false, Video::Copy, Audio::Copy));
     }
 
@@ -647,17 +846,103 @@ mod tests {
             {"index":1,"codec_type":"audio","codec_name":"aac","channels":2},
             {"index":2,"codec_type":"audio","codec_name":"dts","channels":6,"disposition":{"default":1}}]}"#)
         .unwrap();
-        let plan = plan(&p, Path::new("/m/x.mkv"), &chrome());
+        let plan = plan(&p, Path::new("/m/x.mkv"), &chrome(), &Choice::default());
         assert_eq!((plan.video, plan.audio, plan.audio_index), (Video::Convert, Audio::Convert, Some(2)), "the default sound, not the first");
         assert_eq!(plan.summary, "Converting video H.264 10-bit → H.264, sound DTS 5.1 → AAC stereo");
-        let s = ffmpeg_args(Path::new("/m/x.mkv"), &p, &plan, 0.0, Path::new("/t")).join(" ");
+        let s = ffmpeg_args(Path::new("/m/x.mkv"), &p, &plan, 0.0, Path::new("/t"), None).join(" ");
         assert!(s.contains("-vf format=yuv420p"), "no scaling below 1080p");
+    }
+
+    #[test]
+    fn on_a_gpu() {
+        let p = bourne();
+        let plan = plan(&p, Path::new("/m/Bourne.mkv"), &chrome(), &Choice::default());
+        let nv = Accel { kind: hwaccel::Kind::Nvenc, device: None };
+        let s = ffmpeg_args(Path::new("/m/Bourne.mkv"), &p, &plan, 0.0, Path::new("/t"), Some(&nv)).join(" ");
+        assert!(s.contains("-hwaccel cuda -i /m/Bourne.mkv"), "decoded on the GPU");
+        assert!(s.contains("tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p -c:v h264_nvenc"), "tone-mapped on the CPU, encoded on the GPU");
+        assert!(s.contains("-forced-idr 1") && s.contains("-force_key_frames"));
+        let va = Accel { kind: hwaccel::Kind::Vaapi, device: Some("/dev/dri/renderD128".into()) };
+        let s = ffmpeg_args(Path::new("/m/Bourne.mkv"), &p, &plan, 0.0, Path::new("/t"), Some(&va)).join(" ");
+        assert!(s.starts_with("-hide_banner -loglevel error -nostdin -y -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -hwaccel vaapi -hwaccel_device va -i"));
+        assert!(s.contains(",format=nv12,hwupload -c:v h264_vaapi"));
+        // Repackaging never touches the GPU.
+        let safari = Caps { h264: true, hevc: true, ac3: true, ..Default::default() };
+        let copy = super::plan(&p, Path::new("/m/Bourne.mkv"), &safari, &Choice::default());
+        assert!(!ffmpeg_args(Path::new("/m/Bourne.mkv"), &p, &copy, 0.0, Path::new("/t"), Some(&nv)).join(" ").contains("hwaccel"));
+    }
+
+    fn two_tracks() -> Probe {
+        parse_probe(br#"{"format":{"format_name":"mov,mp4","duration":"60","bit_rate":"30000000"},"streams":[
+            {"index":0,"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p","width":1920,"height":800},
+            {"index":1,"codec_type":"audio","codec_name":"aac","channels":2,"tags":{"language":"eng"},"disposition":{"default":1}},
+            {"index":2,"codec_type":"audio","codec_name":"aac","channels":2,"tags":{"language":"fre"}},
+            {"index":3,"codec_type":"subtitle","codec_name":"subrip","tags":{"language":"eng"}},
+            {"index":4,"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle","tags":{"language":"eng","title":"Forced"}}]}"#)
+        .unwrap()
+    }
+
+    #[test]
+    fn reads_subtitle_tracks() {
+        let p = two_tracks();
+        assert_eq!(p.bit_rate, 30_000_000);
+        assert_eq!(p.subtitles.len(), 2);
+        assert!(p.subtitles[0].text && !p.subtitles[0].forced);
+        assert!(!p.subtitles[1].text && p.subtitles[1].forced, "forced from its title");
+    }
+
+    #[test]
+    fn another_sound_track_is_repackaged() {
+        let p = two_tracks();
+        let path = Path::new("/m/x.mp4");
+        assert!(plan(&p, path, &chrome(), &Choice::default()).direct);
+        let fr = plan(&p, path, &chrome(), &Choice { audio: Some(2), ..Default::default() });
+        assert_eq!((fr.direct, fr.video, fr.audio, fr.audio_index), (false, Video::Copy, Audio::Copy, Some(2)));
+        assert!(ffmpeg_args(path, &p, &fr, 0.0, Path::new("/t"), None).join(" ").contains("-map 0:2 -c:a copy"));
+    }
+
+    #[test]
+    fn text_subtitles_go_beside_the_segments() {
+        let p = two_tracks();
+        let path = Path::new("/m/x.mp4");
+        let pl = plan(&p, path, &chrome(), &Choice { subtitle: Some(3), ..Default::default() });
+        assert_eq!((pl.direct, pl.video, pl.text_sub, pl.burn), (false, Video::Copy, Some(3), None), "no converting for text");
+        let s = ffmpeg_args(path, &p, &pl, 30.0, Path::new("/t"), None).join(" ");
+        assert!(s.ends_with("/t/index.m3u8 -map 0:3 -c:s webvtt -flush_packets 1 -f webvtt /t/subs.vtt"));
+    }
+
+    #[test]
+    fn picture_subtitles_are_drawn_in() {
+        let p = two_tracks();
+        let path = Path::new("/m/x.mp4");
+        let pl = plan(&p, path, &chrome(), &Choice { subtitle: Some(4), ..Default::default() });
+        assert_eq!((pl.video, pl.burn), (Video::Convert, Some(4)));
+        assert!(pl.summary.ends_with("with the subtitles drawn in"));
+        let s = ffmpeg_args(path, &p, &pl, 0.0, Path::new("/t"), None).join(" ");
+        assert!(s.contains("-filter_complex [0:0]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1[v];[0:4]scale=1920:1080[s];[v][s]overlay=eof_action=pass,format=yuv420p[out] -map [out]"));
+        assert!(!s.contains(" -vf "));
+    }
+
+    #[test]
+    fn lower_quality_converts_down() {
+        let p = two_tracks();
+        let path = Path::new("/m/x.mp4");
+        let pl = plan(&p, path, &chrome(), &Choice { quality: Quality::P720, ..Default::default() });
+        assert_eq!((pl.direct, pl.video, pl.max_width, pl.max_kbps), (false, Video::Convert, 1280, 4000));
+        assert!(pl.summary.contains("720p H.264 at 4 Mbit/s"));
+        let s = ffmpeg_args(path, &p, &pl, 0.0, Path::new("/t"), None).join(" ");
+        assert!(s.contains("-vf scale=1280:-2:flags=bicubic,format=yuv420p") && s.contains("-maxrate 4000k -bufsize 8000k"));
+        // Already under the cap: left alone.
+        let under = plan(&p, path, &chrome(), &Choice { quality: Quality::P1080High, ..Default::default() });
+        assert!(!under.direct && under.video == Video::Convert, "30 Mbit/s is over 20");
+        let small = parse_probe(br#"{"format":{"format_name":"mp4","duration":"60","bit_rate":"3000000"},"streams":[{"index":0,"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p","width":1280,"height":720}]}"#).unwrap();
+        assert!(plan(&small, path, &chrome(), &Choice { quality: Quality::P720, ..Default::default() }).direct);
     }
 
     #[test]
     fn names_and_playlists() {
         assert_eq!(segment_number("seg00012.m4s"), Some(12));
-        assert!(valid_name("index.m3u8") && valid_name("init.mp4") && valid_name("seg00000.m4s"));
+        assert!(valid_name("index.m3u8") && valid_name("init.mp4") && valid_name("seg00000.m4s") && valid_name("subs.vtt"));
         assert!(!valid_name("../x") && !valid_name("ffmpeg.log") && !valid_name("seg.m4s"));
         assert!(playlist("#EXTM3U\n#EXT-X-VERSION:7\n").starts_with("#EXTM3U\n#EXT-X-START:TIME-OFFSET=0"));
     }

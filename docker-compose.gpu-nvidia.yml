@@ -1,0 +1,22 @@
+# Lets Playfish convert video on an NVIDIA GPU (NVENC/NVDEC).
+#
+# Needs the NVIDIA driver (520 or newer) and the NVIDIA Container Toolkit on the host (on Unraid:
+# the "Nvidia-Driver" plugin). Turn it on in .env, next to the other compose files:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.gpu-nvidia.yml
+#   PLAYFISH_NVIDIA_GPU=all        # optional: which GPU(s), e.g. a UUID from `nvidia-smi -L`
+#
+# Then `docker compose up -d playfish`. Playfish tests the GPU when it starts; Settings →
+# Converting video in Playfish says whether it works, and why not when it doesn't.
+
+services:
+  playfish:
+    environment:
+      NVIDIA_VISIBLE_DEVICES: ${PLAYFISH_NVIDIA_GPU:-all}
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video, compute, utility]

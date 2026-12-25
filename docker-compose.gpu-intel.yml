@@ -1,0 +1,18 @@
+# Lets Playfish convert video on an Intel or AMD GPU (VAAPI: Intel Quick Sync, AMD VCN).
+#
+# Turn it on in .env, next to the other compose files:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.gpu-intel.yml
+#   PLAYFISH_RENDER_GID=18         # the group that owns the GPU on the host:  stat -c %g /dev/dri/renderD128
+#   PLAYFISH_AMD_GPU=true          # AMD only: builds Playfish with AMD's driver (about 150 MB more)
+#
+# Then `docker compose up -d --build playfish`. Playfish tests the GPU when it starts; Settings →
+# Converting video in Playfish says whether it works, and why not when it doesn't.
+# On Unraid the group is usually 18 (video) and the Intel GPU needs the "Intel GPU TOP" plugin or
+# the i915 driver loaded. Docker Desktop (Mac, Windows) can't hand a GPU to a container.
+
+services:
+  playfish:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${PLAYFISH_RENDER_GID:?set PLAYFISH_RENDER_GID in .env (stat -c %g /dev/dri/renderD128)}"

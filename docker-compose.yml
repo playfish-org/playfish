@@ -81,11 +81,16 @@ services:
   # Playfish: plays the library Blofish gathers (http://<host>:7980). On first visit it asks for
   # Blofish's address (filled in below), an API key made in Blofish (Settings → Users → API keys)
   # and a Blofish admin sign-in. It reads the media read-only, at the same paths Blofish uses.
+  # To convert video on a GPU, add docker-compose.gpu-intel.yml or docker-compose.gpu-nvidia.yml.
   playfish:
     image: playfish-server
     build:
       context: .
       dockerfile: apps/playfish-server/Dockerfile
+      args:
+        # true: include the driver AMD GPUs need for converting video (about 150 MB). Intel's is
+        # always included (amd64), and NVIDIA's comes from the host.
+        AMD_GPU: ${PLAYFISH_AMD_GPU:-false}
     container_name: playfish
     user: "99:100"
     environment:

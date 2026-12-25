@@ -11,6 +11,8 @@ import MoviePage from "./MoviePage";
 import SeriesPage from "./SeriesPage";
 import { AlbumPage, ArtistPage } from "./MusicPages";
 import Player from "./Player";
+import SettingsPage from "./SettingsPage";
+import PreferencesPage from "./PreferencesPage";
 import { PlayfishMark, playable, STATUS_KEY } from "./shared";
 
 export default function App() {
@@ -30,6 +32,8 @@ export default function App() {
         <Route path="/series/:id" element={<SeriesPage />} />
         <Route path="/artist/:id" element={<ArtistPage />} />
         <Route path="/album/:id" element={<AlbumPage />} />
+        <Route path="/preferences" element={<PreferencesPage />} />
+        {s.user.role === "admin" && <Route path="/settings" element={<SettingsPage />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
@@ -82,6 +86,22 @@ function Layout({ user }: { user: User }) {
               </NavLink>
             ))}
           </div>
+          <div className="nav-section">
+            <div className="nav-title">You</div>
+            <NavLink to="/preferences" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+              {Icons.user}
+              <span>Preferences</span>
+            </NavLink>
+          </div>
+          {user.role === "admin" && (
+            <div className="nav-section">
+              <div className="nav-title">Admin</div>
+              <NavLink to="/settings" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+                {Icons.settings}
+                <span>Settings</span>
+              </NavLink>
+            </div>
+          )}
         </div>
         <div className="sidebar-foot">
           <div className="whoami">

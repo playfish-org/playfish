@@ -59,6 +59,49 @@ export interface PlaybackInfo {
   audio: "copy" | "convert" | "none";
 }
 
+export type GpuMode = "auto" | "off" | "nvenc" | "vaapi";
+export type GpuKind = "nvenc" | "vaapi";
+export interface GpuFound { kind: GpuKind; device: string | null; works: boolean; message: string }
+export interface GpuSettings {
+  mode: GpuMode;
+  device: string | null;      // VAAPI device to prefer
+  found: GpuFound[];          // what the test found
+  tested_at: string | null;   // null while testing
+  devices: string[];          // render devices in the container
+  active: { kind: GpuKind; device: string | null } | null;
+  active_label: string;       // "CPU", "NVIDIA GPU", "Intel/AMD GPU (/dev/dri/renderD128)"
+}
+
+export type Quality = "original" | "1080p-20" | "1080p-12" | "1080p-8" | "720p-4" | "720p-2" | "480p-1.5";
+export const QUALITIES: [Quality, string][] = [
+  ["original", "Original"],
+  ["1080p-20", "1080p · 20 Mbit/s"],
+  ["1080p-12", "1080p · 12 Mbit/s"],
+  ["1080p-8", "1080p · 8 Mbit/s"],
+  ["720p-4", "720p · 4 Mbit/s"],
+  ["720p-2", "720p · 2 Mbit/s"],
+  ["480p-1.5", "480p · 1.5 Mbit/s"],
+];
+export interface AudioTrack { index: number; label: string; language: string | null; codec: string; channels: number; default: boolean }
+export interface SubtitleTrack {
+  id: string;            // "e<index>" inside the file, "f<n>" a file beside it
+  label: string; language: string | null; forced: boolean; sdh: boolean; default: boolean;
+  text: boolean;         // pictures are drawn into the video (converting it)
+  url: string | null;    // WebVTT, for files beside the video
+}
+export interface Tracks { duration: number; audio: AudioTrack[]; subtitles: SubtitleTrack[] }
+export type SubtitleMode = "off" | "forced" | "foreign" | "always";
+export interface Prefs {
+  audio_language: string | null;
+  subtitle_language: string | null;
+  subtitle_mode: SubtitleMode;
+  subtitle_size: "small" | "medium" | "large";
+  quality: Quality;
+  autoplay_next: boolean;
+}
+/** What's picked in the player: a sound track, subtitles (a track id), a quality. */
+export interface Choice { audio: number | null; subtitle: string | null; quality: Quality }
+
 export const api = {
   status: () => get<Status>("/status"),
   setup: (b: { blofish_url: string; api_key: string; username: string; password: string }) => request<User>("POST", "/setup", b),
@@ -73,10 +116,21 @@ export const api = {
   episode: (id: number) => get<Episode>(`/episodes/${id}`),
   artist: (id: number) => get<ArtistDetail>(`/artists/${id}`),
   album: (id: number) => get<AlbumDetail>(`/albums/${id}`),
+  gpu: () => get<GpuSettings>("/settings/gpu"),
+  setGpu: (mode: GpuMode, device: string | null) => request<GpuSettings>("PUT", "/settings/gpu", { mode, device }),
+  testGpus: () => request<GpuSettings>("POST", "/settings/gpu/test"),
   continueWatching: () => get<Progress[]>("/progress"),
   allProgress: () => get<Progress[]>("/progress/all"),
   progress: (kind: PlayKind, id: number) => get<Progress | null>(`/progress/${kind}/${id}`),
-  playback: (kind: "movie" | "episode", id: number, start: number, caps: Caps) => request<PlaybackInfo>("POST", `/playback/${kind}/${id}`, { start, caps }),
+  playback: (kind: "movie" | "episode", id: number, start: number, caps: Caps, choice: Choice) =>
+    request<PlaybackInfo>("POST", `/playback/${kind}/${id}`, {
+      start,
+      caps,
+      choice: { audio: choice.audio, subtitle: choice.subtitle?.startsWith("e") ? Number(choice.subtitle.slice(1)) : null, quality: choice.quality },
+    }),
+  tracks: (kind: "movie" | "episode", id: number) => get<Tracks>(`/tracks/${kind}/${id}`),
+  prefs: () => get<Prefs>("/prefs"),
+  setPrefs: (p: Prefs) => request<Prefs>("PUT", "/prefs", p),
   stopHls: (session: string) => fetch(`/api/hls/${session}`, { method: "DELETE", credentials: "include", keepalive: true }).catch(() => undefined),
   saveProgress: (kind: PlayKind, id: number, b: SaveProgress) => request<void>("PUT", `/progress/${kind}/${id}`, b),
 };

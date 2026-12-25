@@ -24,6 +24,18 @@ pub struct Inner {
     pub path_map: Option<(String, String)>,
     /// Running conversions (HLS sessions).
     pub transcodes: Arc<crate::transcode::Sessions>,
+    /// GPUs for converting video: the admin's choice and what the test found.
+    pub gpu: RwLock<GpuState>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct GpuState {
+    pub mode: crate::hwaccel::Mode,
+    /// A VAAPI device to prefer (None: the first that works).
+    pub device: Option<String>,
+    pub found: Vec<crate::hwaccel::Found>,
+    /// When the GPUs were last tested (None: being tested, or not yet).
+    pub tested_at: Option<String>,
 }
 
 impl std::ops::Deref for AppState {
@@ -42,6 +54,11 @@ impl AppState {
             (Some(u), Some(k)) => BlofishClient::new(&u, &k, crate::USER_AGENT).map_err(|e| tracing::warn!("Blofish connection: {e:#}")).ok(),
             _ => None,
         };
+        let gpu = GpuState {
+            mode: crate::hwaccel::Mode::parse(&db::setting(&db, "transcode_hw").await?.unwrap_or_default()),
+            device: db::setting(&db, "transcode_hw_device").await?.filter(|d| !d.is_empty()),
+            ..Default::default()
+        };
         let path_map = crate::env("PATH_MAP").and_then(|m| m.split_once('=').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())));
         Ok(AppState(Arc::new(Inner {
             db,
@@ -56,6 +73,7 @@ impl AppState {
                 t.supervise();
                 t
             },
+            gpu: RwLock::new(gpu),
         })))
     }
 
@@ -90,6 +108,21 @@ impl AppState {
             }
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
         }
+    }
+
+    /// The GPU to convert video on, if any.
+    pub async fn accel(&self) -> Option<crate::hwaccel::Accel> {
+        let g = self.gpu.read().await;
+        crate::hwaccel::choose(g.mode, g.device.as_deref(), &g.found)
+    }
+
+    /// Tests the GPUs again (at start-up, and when an admin asks).
+    pub async fn test_gpus(&self) {
+        self.gpu.write().await.tested_at = None;
+        let found = crate::hwaccel::detect().await;
+        let mut g = self.gpu.write().await;
+        g.found = found;
+        g.tested_at = Some(db::now());
     }
 
     /// Blofish's path for a file, as this container sees it.
