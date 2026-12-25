@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/torrent-api", "crates/blofish-model", "apps/blofish-torrent", "apps/blofish-server", "apps/blofish-mount"]
+members = ["crates/torrent-api", "crates/blofish-model", "crates/blofish-images", "apps/blofish-torrent", "apps/blofish-server", "apps/blofish-mount"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,6 +21,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 chrono = { version = "0.4", features = ["serde"] }
 torrent-api = { path = "crates/torrent-api" }
 blofish-model = { path = "crates/blofish-model" }
+blofish-images = { path = "crates/blofish-images" }
 
 [profile.release]
 lto = "thin"
