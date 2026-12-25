@@ -1,0 +1,179 @@
+import { useState } from "react";
+import { useParams } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import type { Artist, Library, Movie, Series } from "../src/api/types";
+import { EmptyState, Loading, PageHeader, SearchInput } from "../src/components/ui";
+import { decade, languageName, ListControls, titleSort, useListView, type ListConfig } from "../src/lib/listView";
+import { api, type Progress } from "./api";
+import { ArtistCard, MovieCard, SeriesCard, progressOf, useProgress } from "./shared";
+
+/** The titles in a library: those whose root folder is one of its folders. */
+function inLibrary<T extends { root_folder_id: number }>(lib: Library, items: T[] | undefined): T[] {
+  const folders = new Set(lib.root_folders.map((r) => r.id));
+  return (items ?? []).filter((i) => folders.has(i.root_folder_id));
+}
+
+export default function LibraryPage() {
+  const { slug } = useParams();
+  const libraries = useQuery({ queryKey: ["libraries"], queryFn: api.libraries });
+  if (libraries.isPending) return <Loading />;
+  const lib = libraries.data?.find((l) => l.slug === slug);
+  if (!lib) return <EmptyState title="No such library" />;
+  if (lib.kind === "movie") return <MovieLibrary key={lib.id} lib={lib} />;
+  if (lib.kind === "tv") return <SeriesLibrary key={lib.id} lib={lib} />;
+  if (lib.kind === "music") return <MusicLibrary key={lib.id} lib={lib} />;
+  return <EmptyState title={`Playfish can't play ${lib.name} yet`} />;
+}
+
+function Grid({ children }: { children: React.ReactNode }) {
+  return <div className="poster-grid">{children}</div>;
+}
+
+function movieConfig(lib: Library, progress: Map<string, Progress>): ListConfig<Movie> {
+  const p = (m: Movie) => progressOf(progress, "movie", m.id);
+  return {
+    storageKey: `playfish.${lib.slug}`,
+    id: (m) => m.id,
+    text: (m) => m.title,
+    quick: [
+      { key: "unwatched", label: "Unwatched", test: (m) => !p(m)?.watched },
+      { key: "progress", label: "In progress", test: (m) => !!p(m) && !p(m)!.watched },
+      { key: "watched", label: "Watched", test: (m) => !!p(m)?.watched },
+    ],
+    fields: [
+      { key: "genre", label: "Genre", values: (m) => m.genres },
+      { key: "decade", label: "Decade", values: (m) => decade(m.year), order: "desc" },
+      { key: "rating", label: "Content rating", values: (m) => (m.certification ? [m.certification] : []) },
+      { key: "language", label: "Language", values: (m) => (m.language ? [m.language] : []), format: languageName },
+    ],
+    sorts: [
+      { key: "title", label: "Title", value: (m) => titleSort(m.title) },
+      { key: "year", label: "Year", value: (m) => m.year, desc: true },
+      { key: "added", label: "Date Added", value: (m) => m.file?.imported_at ?? m.added_at, desc: true },
+      { key: "viewed", label: "Date Viewed", value: (m) => p(m)?.updated_at ?? null, desc: true },
+    ],
+    defaultSort: "title",
+  };
+}
+
+function MovieLibrary({ lib }: { lib: Library }) {
+  const movies = useQuery({ queryKey: ["movies"], queryFn: api.movies });
+  const progress = useProgress();
+  const [q, setQ] = useState("");
+  const items = inLibrary(lib, movies.data).filter((m) => m.file);
+  const view = useListView(movieConfig(lib, progress), movies.data ? items : undefined, q);
+  return (
+    <div className="page">
+      <PageHeader title={lib.name} actions={<SearchInput value={q} onChange={setQ} placeholder={`Search ${lib.name.toLowerCase()}`} />} />
+      {movies.isPending ? (
+        <Loading />
+      ) : !items.length ? (
+        <EmptyState title="Nothing on disk yet" />
+      ) : (
+        <>
+          <ListControls view={view} noun={["movie", "movies"]} />
+          <Grid>
+            {view.shown.map((m) => (
+              <MovieCard key={m.id} m={m} p={progressOf(progress, "movie", m.id)} />
+            ))}
+          </Grid>
+        </>
+      )}
+    </div>
+  );
+}
+
+function seriesConfig(lib: Library): ListConfig<Series> {
+  return {
+    storageKey: `playfish.${lib.slug}`,
+    id: (s) => s.id,
+    text: (s) => s.title,
+    quick: [
+      { key: "continuing", label: "Continuing", test: (s) => s.status === "continuing" },
+      { key: "ended", label: "Ended", test: (s) => s.status === "ended" },
+    ],
+    fields: [
+      { key: "genre", label: "Genre", values: (s) => s.genres },
+      { key: "decade", label: "Decade", values: (s) => decade(s.year), order: "desc" },
+      { key: "rating", label: "Content rating", values: (s) => (s.certification ? [s.certification] : []) },
+    ],
+    sorts: [
+      { key: "title", label: "Title", value: (s) => titleSort(s.title) },
+      { key: "year", label: "Year", value: (s) => s.year, desc: true },
+      { key: "added", label: "Date Added", value: (s) => s.added_at, desc: true },
+      { key: "episodes", label: "Episodes", value: (s) => s.episode_file_count, desc: true },
+    ],
+    defaultSort: "title",
+  };
+}
+
+function SeriesLibrary({ lib }: { lib: Library }) {
+  const series = useQuery({ queryKey: ["series"], queryFn: api.series });
+  const [q, setQ] = useState("");
+  const items = inLibrary(lib, series.data).filter((s) => s.episode_file_count > 0);
+  const view = useListView(seriesConfig(lib), series.data ? items : undefined, q);
+  return (
+    <div className="page">
+      <PageHeader title={lib.name} actions={<SearchInput value={q} onChange={setQ} placeholder={`Search ${lib.name.toLowerCase()}`} />} />
+      {series.isPending ? (
+        <Loading />
+      ) : !items.length ? (
+        <EmptyState title="Nothing on disk yet" />
+      ) : (
+        <>
+          <ListControls view={view} noun={["series", "series"]} />
+          <Grid>
+            {view.shown.map((s) => (
+              <SeriesCard key={s.id} s={s} />
+            ))}
+          </Grid>
+        </>
+      )}
+    </div>
+  );
+}
+
+function musicConfig(lib: Library): ListConfig<Artist> {
+  return {
+    storageKey: `playfish.${lib.slug}`,
+    id: (a) => a.id,
+    text: (a) => a.name,
+    quick: [],
+    fields: [
+      { key: "genre", label: "Genre", values: (a) => a.genres },
+      { key: "country", label: "Country", values: (a) => (a.country ? [a.country] : []) },
+    ],
+    sorts: [
+      { key: "name", label: "Name", value: (a) => a.sort_name.toLowerCase() },
+      { key: "added", label: "Date Added", value: (a) => a.added_at, desc: true },
+      { key: "albums", label: "Albums", value: (a) => a.album_file_count, desc: true },
+    ],
+    defaultSort: "name",
+  };
+}
+
+function MusicLibrary({ lib }: { lib: Library }) {
+  const artists = useQuery({ queryKey: ["artists"], queryFn: api.artists });
+  const [q, setQ] = useState("");
+  const items = inLibrary(lib, artists.data).filter((a) => a.track_file_count > 0);
+  const view = useListView(musicConfig(lib), artists.data ? items : undefined, q);
+  return (
+    <div className="page">
+      <PageHeader title={lib.name} actions={<SearchInput value={q} onChange={setQ} placeholder="Search artists" />} />
+      {artists.isPending ? (
+        <Loading />
+      ) : !items.length ? (
+        <EmptyState title="No music on disk yet" />
+      ) : (
+        <>
+          <ListControls view={view} noun={["artist", "artists"]} />
+          <Grid>
+            {view.shown.map((a) => (
+              <ArtistCard key={a.id} a={a} />
+            ))}
+          </Grid>
+        </>
+      )}
+    </div>
+  );
+}

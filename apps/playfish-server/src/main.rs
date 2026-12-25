@@ -1,0 +1,55 @@
+//! Playfish: plays the library Blofish gathers. It reads the library from Blofish with an API
+//! key (keeping a copy of the lists, updated from Blofish's change feed), signs people in with
+//! their Blofish accounts, streams the files from the same /data Blofish sees, and remembers
+//! where each person is in what they watch.
+
+mod api;
+mod db;
+mod error;
+mod library;
+mod state;
+mod static_files;
+mod stream;
+
+use anyhow::Context;
+use axum::Router;
+use std::path::PathBuf;
+use tracing_subscriber::EnvFilter;
+
+/// The environment variable `PLAYFISH_<key>`.
+pub fn env(key: &str) -> Option<String> {
+    std::env::var(format!("PLAYFISH_{key}")).ok().filter(|v| !v.trim().is_empty())
+}
+
+pub const USER_AGENT: &str = concat!("playfish/", env!("CARGO_PKG_VERSION"), " ( self-hosted media player )");
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,tower_http=warn")))
+        .init();
+    let config_dir = PathBuf::from(env("CONFIG").unwrap_or_else(|| "/config".into()));
+    let bind = env("BIND").unwrap_or_else(|| "0.0.0.0:7980".into());
+
+    let pool = db::connect(&config_dir).await?;
+    let state = state::AppState::new(pool, &config_dir).await?;
+    library::start(state.clone());
+
+    let app = Router::new()
+        .nest("/api", api::router())
+        .fallback(static_files::serve)
+        .layer(tower_http::trace::TraceLayer::new_for_http())
+        .with_state(state);
+
+    let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("bind {bind}"))?;
+    tracing::info!("playfish-server {} listening on http://{bind} (config: {})", env!("CARGO_PKG_VERSION"), config_dir.display());
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let ctrl_c = tokio::signal::ctrl_c();
+            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal");
+            tokio::select! { _ = ctrl_c => {}, _ = term.recv() => {} }
+            tracing::info!("shutting down");
+        })
+        .await?;
+    Ok(())
+}

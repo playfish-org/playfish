@@ -1,0 +1,121 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
+import type { Artist, Movie, Series } from "../src/api/types";
+import { Poster } from "../src/components/ui";
+import { api, type PlayKind, type Progress } from "./api";
+
+export const STATUS_KEY = ["status"];
+
+/** Library kinds Playfish can play so far. */
+export const playable = (kind: string) => kind === "movie" || kind === "tv" || kind === "music";
+
+/** Playfish's mark: a play triangle with a fish's tail. */
+export function PlayfishMark({ size = 30 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden className="playfish-mark">
+      <path d="M8 6.5c0-1.2 1.3-1.9 2.3-1.3l15.6 9.5c1 .6 1 2 0 2.6L10.3 26.8c-1 .6-2.3-.1-2.3-1.3z" fill="var(--accent)" />
+      <path d="M8 11 2.6 7.6c-.5-.3-1.1.1-1 .7L2.8 16l-1.2 7.7c-.1.6.5 1 1 .7L8 21z" fill="var(--accent)" opacity=".55" />
+      <circle cx="17" cy="14.2" r="1.6" fill="var(--bg, #0b0f14)" />
+    </svg>
+  );
+}
+
+/** "1:02:03" or "4:05". */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** Someone's progress in everything, by "kind:id". */
+export function useProgress() {
+  const q = useQuery({ queryKey: ["progress", "all"], queryFn: api.allProgress });
+  const map = new Map<string, Progress>();
+  for (const p of q.data ?? []) map.set(`${p.kind}:${p.item_id}`, p);
+  return map;
+}
+
+export function progressOf(map: Map<string, Progress>, kind: PlayKind, id: number): Progress | undefined {
+  return map.get(`${kind}:${id}`);
+}
+
+/** A thin bar across the bottom of a poster: how far along. */
+export function ProgressBar({ p }: { p?: Progress }) {
+  if (!p || p.watched || p.duration <= 0) return null;
+  return (
+    <div className="pf-progress">
+      <div style={{ width: `${Math.min(100, (p.position / p.duration) * 100)}%` }} />
+    </div>
+  );
+}
+
+export function WatchedTick({ p }: { p?: Progress }) {
+  if (!p?.watched) return null;
+  return (
+    <span className="pf-watched" title="Watched" aria-label="Watched">
+      ✓
+    </span>
+  );
+}
+
+export function MovieCard({ m, p }: { m: Movie; p?: Progress }) {
+  return (
+    <Link to={`/movie/${m.id}`} className="media-card">
+      <div className="media-card-poster">
+        <Poster url={m.poster_url} title={m.title} kind="movie" />
+        <WatchedTick p={p} />
+        <ProgressBar p={p} />
+      </div>
+      <div className="media-card-meta">
+        <div className="media-card-title" title={m.title}>
+          {m.title}
+        </div>
+        <div className="media-card-sub">
+          <span className="muted small">{m.year ?? ""}</span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+export function SeriesCard({ s }: { s: Series }) {
+  return (
+    <Link to={`/series/${s.id}`} className="media-card">
+      <div className="media-card-poster">
+        <Poster url={s.poster_url} title={s.title} kind="tv" />
+      </div>
+      <div className="media-card-meta">
+        <div className="media-card-title" title={s.title}>
+          {s.title}
+        </div>
+        <div className="media-card-sub">
+          <span className="muted small">
+            {s.year ?? ""} · {s.episode_file_count} episode{s.episode_file_count === 1 ? "" : "s"}
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+export function ArtistCard({ a }: { a: Artist }) {
+  return (
+    <Link to={`/artist/${a.id}`} className="media-card">
+      <div className="media-card-poster">
+        <Poster url={a.image_url} title={a.name} kind="music" className="poster-square" />
+      </div>
+      <div className="media-card-meta">
+        <div className="media-card-title" title={a.name}>
+          {a.name}
+        </div>
+        <div className="media-card-sub">
+          <span className="muted small">
+            {a.album_file_count} album{a.album_file_count === 1 ? "" : "s"}
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}

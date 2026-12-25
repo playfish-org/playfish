@@ -8,7 +8,9 @@
     "dev:mock": "vite --mode mock",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "dev:playfish": "vite -c vite.playfish.config.ts",
+    "build:playfish": "tsc -b && vite build -c vite.playfish.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.9",

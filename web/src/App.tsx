@@ -1,0 +1,104 @@
+import { useState, type ReactNode } from "react";
+import { NavLink, Navigate, Outlet, Route, Routes } from "react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Icons } from "../src/components/icons";
+import { Loading } from "../src/components/ui";
+import { api, type User } from "./api";
+import { Login, Setup } from "./Auth";
+import Home from "./Home";
+import LibraryPage from "./LibraryPage";
+import MoviePage from "./MoviePage";
+import SeriesPage from "./SeriesPage";
+import { AlbumPage, ArtistPage } from "./MusicPages";
+import Player from "./Player";
+import { PlayfishMark, playable, STATUS_KEY } from "./shared";
+
+export default function App() {
+  const status = useQuery({ queryKey: STATUS_KEY, queryFn: api.status, staleTime: Infinity });
+  if (status.isPending) return <Loading />;
+  if (status.isError) return <div className="auth-shell"><div className="auth-card"><h1>Playfish can't start</h1><p className="muted">{String(status.error)}</p></div></div>;
+  const s = status.data;
+  if (!s.configured) return <Setup suggestedUrl={s.blofish_url} />;
+  if (!s.user) return <Login />;
+  return (
+    <Routes>
+      <Route path="/play/:kind/:id" element={<Player />} />
+      <Route element={<Layout user={s.user} />}>
+        <Route index element={<Home />} />
+        <Route path="/library/:slug" element={<LibraryPage />} />
+        <Route path="/movie/:id" element={<MoviePage />} />
+        <Route path="/series/:id" element={<SeriesPage />} />
+        <Route path="/artist/:id" element={<ArtistPage />} />
+        <Route path="/album/:id" element={<AlbumPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}
+
+const KIND_ICON: Record<string, ReactNode> = { movie: Icons.movies, tv: Icons.tv, music: Icons.music };
+
+function Layout({ user }: { user: User }) {
+  const [open, setOpen] = useState(false);
+  const qc = useQueryClient();
+  // Asked again every few seconds while empty (Playfish may still be loading the library).
+  const libraries = useQuery({ queryKey: ["libraries"], queryFn: api.libraries, refetchInterval: (q) => (q.state.data?.length ? false : 3000) });
+  const shown = (libraries.data ?? []).filter((l) => playable(l.kind));
+  const signOut = async () => {
+    await api.logout();
+    qc.clear();
+    window.location.assign("/");
+  };
+  return (
+    <div className={open ? "shell nav-open" : "shell"}>
+      <header className="topbar">
+        <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label="Toggle navigation">
+          {Icons.menu}
+        </button>
+        <NavLink to="/" className="brand">
+          <PlayfishMark size={26} />
+          <span className="brand-name">Playfish</span>
+        </NavLink>
+      </header>
+      <div className="scrim" onClick={() => setOpen(false)} />
+      <nav className="sidebar" aria-label="Main" onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}>
+        <NavLink to="/" className="brand sidebar-brand">
+          <PlayfishMark size={32} />
+          <span className="brand-name">Playfish</span>
+        </NavLink>
+        <div className="nav-sections">
+          <div className="nav-section">
+            <NavLink to="/" end className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+              {Icons.discover}
+              <span>Home</span>
+            </NavLink>
+          </div>
+          <div className="nav-section">
+            <div className="nav-title">Libraries</div>
+            {shown.map((l) => (
+              <NavLink key={l.id} to={`/library/${l.slug}`} className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+                {(Icons as Record<string, ReactNode>)[l.icon] ?? KIND_ICON[l.kind] ?? Icons.movies}
+                <span>{l.name}</span>
+              </NavLink>
+            ))}
+          </div>
+        </div>
+        <div className="sidebar-foot">
+          <div className="whoami">
+            <span className="avatar">{user.username.slice(0, 1).toUpperCase()}</span>
+            <div>
+              <div className="whoami-name">{user.username}</div>
+              <div className="muted small">{user.role}</div>
+            </div>
+          </div>
+          <button className="icon-btn" onClick={() => void signOut()} title="Sign out" aria-label="Sign out">
+            {Icons.logout}
+          </button>
+        </div>
+      </nav>
+      <main className="content">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

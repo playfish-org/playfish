@@ -78,6 +78,29 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # Playfish: plays the library Blofish gathers (http://<host>:7980). On first visit it asks for
+  # Blofish's address (filled in below), an API key made in Blofish (Settings → Users → API keys)
+  # and a Blofish admin sign-in. It reads the media read-only, at the same paths Blofish uses.
+  playfish:
+    image: playfish-server
+    build:
+      context: .
+      dockerfile: apps/playfish-server/Dockerfile
+    container_name: playfish
+    user: "99:100"
+    environment:
+      PLAYFISH_BLOFISH_URL: http://blofish:7979
+    volumes:
+      - ${BLOFISH_APPDATA:-/mnt/user/appdata}/playfish:/config
+      - ${BLOFISH_DATA:-/mnt/user/data}:/data:ro
+      - ${BLOFISH_SHARES:-/var/lib/docker/blofish-shares}:/shares:ro,rslave
+    ports:
+      - "7980:7980"
+    depends_on:
+      blofish:
+        condition: service_started
+    restart: unless-stopped
+
   # Mounts the NFS/SMB shares from Settings → Storage. The only container with mount rights
   # (SYS_ADMIN); no ports, no web interface, and only Blofish talks to it. Remove it (and the
   # depends_on entries and /shares volumes above) if you don't use network shares.
