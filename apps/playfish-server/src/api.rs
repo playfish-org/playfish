@@ -39,6 +39,9 @@ pub fn router() -> Router<AppState> {
         .route("/stream/movie/{id}", get(stream_movie))
         .route("/stream/episode/{id}", get(stream_episode))
         .route("/stream/track/{album}/{track}", get(stream_track))
+        .route("/playback/{kind}/{id}", post(playback))
+        .route("/hls/{session}", axum::routing::delete(stop_hls))
+        .route("/hls/{session}/{file}", get(hls_file))
         .route("/progress", get(continue_watching))
         .route("/progress/all", get(all_progress))
         .route("/progress/{kind}/{id}", put(save_progress).get(progress))
@@ -274,6 +277,90 @@ async fn stream_track(State(s): State<AppState>, _u: CurrentUser, Path((album, t
     let a = s.client().await?.album(album).await?;
     let f = a.tracks.into_iter().find(|t| t.id == track).and_then(|t| t.file).ok_or(AppError::NotFound)?;
     stream::file(&s, &f.path, req).await
+}
+
+// ------------------------------------------------------------------ converting
+
+#[derive(Deserialize)]
+struct PlaybackReq {
+    #[serde(default)]
+    start: f64,
+    #[serde(default)]
+    caps: crate::transcode::Caps,
+}
+
+#[derive(Serialize)]
+struct PlaybackInfo {
+    /// "direct": play `url` as it is; "hls": `url` is an HLS playlist starting at `start`.
+    mode: &'static str,
+    url: String,
+    session: Option<String>,
+    start: f64,
+    duration: f64,
+    summary: String,
+    video: crate::transcode::Video,
+    audio: crate::transcode::Audio,
+}
+
+/// How to play a movie or an episode in this browser, from `start` seconds: as it is, or
+/// through a new conversion.
+async fn playback(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>, Json(b): Json<PlaybackReq>) -> AppResult<Json<PlaybackInfo>> {
+    let client = s.client().await?;
+    let (file, direct_url) = match kind.as_str() {
+        "movie" => (client.movie(id).await?.file, format!("/api/stream/movie/{id}")),
+        "episode" => (client.episode(id).await?.file, format!("/api/stream/episode/{id}")),
+        _ => return Err(AppError::NotFound),
+    };
+    let path = s.local_path(&file.ok_or(AppError::NotFound)?.path);
+    let probe = crate::transcode::probe(&path).await.map_err(|e| {
+        tracing::warn!("probe {}: {e:#}", path.display());
+        AppError::NotFound
+    })?;
+    let plan = crate::transcode::plan(&probe, &path, &b.caps);
+    let start = b.start.clamp(0.0, (probe.duration - 1.0).max(0.0));
+    if plan.direct {
+        return Ok(Json(PlaybackInfo { mode: "direct", url: direct_url, session: None, start, duration: probe.duration, summary: plan.summary, video: plan.video, audio: plan.audio }));
+    }
+    let session = s.transcodes.start(u.user_id, format!("{kind}:{id}"), &path, &probe, &plan, start).await.map_err(AppError::Internal)?;
+    Ok(Json(PlaybackInfo {
+        mode: "hls",
+        url: format!("/api/hls/{}/index.m3u8", session.id),
+        session: Some(session.id.clone()),
+        start,
+        duration: probe.duration,
+        summary: plan.summary,
+        video: plan.video,
+        audio: plan.audio,
+    }))
+}
+
+async fn hls_file(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((sid, file)): Path<(String, String)>) -> AppResult<Response> {
+    use crate::transcode::{self, Wait};
+    let session = s.transcodes.get(&sid).filter(|x| x.user_id == u.user_id).ok_or(AppError::NotFound)?;
+    if !transcode::valid_name(&file) {
+        return Err(AppError::NotFound);
+    }
+    let path = match transcode::wait_for(&session, &file).await {
+        Wait::Ready(p) => p,
+        Wait::Failed(why) => {
+            tracing::warn!("transcode {sid}: {why}");
+            return Err(AppError::BadRequest(format!("the conversion stopped: {why}")));
+        }
+        Wait::TimedOut => return Err(AppError::Blofish("the conversion is taking too long".into())),
+    };
+    let bytes = tokio::fs::read(&path).await.map_err(|e| AppError::Internal(e.into()))?;
+    if file.ends_with(".m3u8") {
+        let text = transcode::playlist(&String::from_utf8_lossy(&bytes));
+        return Ok(([(header::CONTENT_TYPE, "application/vnd.apple.mpegurl"), (header::CACHE_CONTROL, "no-cache")], text).into_response());
+    }
+    Ok(([(header::CONTENT_TYPE, "video/mp4"), (header::CACHE_CONTROL, "private, max-age=3600")], bytes).into_response())
+}
+
+async fn stop_hls(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(sid): Path<String>) -> AppResult<StatusCode> {
+    if s.transcodes.get(&sid).is_some_and(|x| x.user_id == u.user_id) {
+        s.transcodes.stop(&sid).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ------------------------------------------------------------------ where people are

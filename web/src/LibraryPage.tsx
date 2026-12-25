@@ -49,7 +49,9 @@ function movieConfig(lib: Library, progress: Map<string, Progress>): ListConfig<
     sorts: [
       { key: "title", label: "Title", value: (m) => titleSort(m.title) },
       { key: "year", label: "Year", value: (m) => m.year, desc: true },
-      { key: "added", label: "Date Added", value: (m) => m.file?.imported_at ?? m.added_at, desc: true },
+      // The same as Blofish's: added to the library, and the file brought in.
+      { key: "added", label: "Date Added", value: (m) => m.added_at, desc: true },
+      { key: "imported", label: "Date Downloaded", value: (m) => m.file?.imported_at, desc: true },
       { key: "viewed", label: "Date Viewed", value: (m) => p(m)?.updated_at ?? null, desc: true },
     ],
     defaultSort: "title",

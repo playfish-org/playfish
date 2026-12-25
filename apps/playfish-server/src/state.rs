@@ -22,6 +22,8 @@ pub struct Inner {
     pub images: ImageCache,
     /// Blofish's path prefix → this container's (PLAYFISH_PATH_MAP="/data=/media").
     pub path_map: Option<(String, String)>,
+    /// Running conversions (HLS sessions).
+    pub transcodes: Arc<crate::transcode::Sessions>,
 }
 
 impl std::ops::Deref for AppState {
@@ -48,6 +50,12 @@ impl AppState {
             wake: Notify::new(),
             images: ImageCache::new(config_dir.join("cache").join("images"), crate::USER_AGENT),
             path_map,
+            transcodes: {
+                let dir = crate::env("TRANSCODE_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("playfish-transcode"));
+                let t = Arc::new(crate::transcode::Sessions::new(dir));
+                t.supervise();
+                t
+            },
         })))
     }
 

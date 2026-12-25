@@ -45,7 +45,7 @@ export default function Home() {
   if (movies.isPending || series.isPending) return <Loading />;
   const newMovies = (movies.data ?? [])
     .filter((m) => m.file)
-    .sort((a, b) => (b.file?.imported_at ?? "").localeCompare(a.file?.imported_at ?? ""))
+    .sort((a, b) => b.added_at.localeCompare(a.added_at))
     .slice(0, 24);
   const newSeries = (series.data ?? [])
     .filter((s) => s.episode_file_count > 0)

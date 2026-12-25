@@ -8,6 +8,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5174,
+    // The shared styles and components are in ../src.
+    fs: { allow: [".."] },
     proxy: { "/api": { target: process.env.PLAYFISH_API ?? "http://localhost:7980", changeOrigin: true } },
   },
   build: { outDir: "../dist-playfish", emptyOutDir: true },

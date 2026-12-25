@@ -10,6 +10,7 @@ mod library;
 mod state;
 mod static_files;
 mod stream;
+mod transcode;
 
 use anyhow::Context;
 use axum::Router;

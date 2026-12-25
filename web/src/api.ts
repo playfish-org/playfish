@@ -46,6 +46,19 @@ export interface Progress {
 }
 export interface SaveProgress { position: number; duration: number; title?: string; subtitle?: string; poster_url?: string | null; series_id?: number | null }
 
+/** What the browser can decode, for Playfish to decide what to convert. */
+export interface Caps { h264: boolean; hevc: boolean; vp9: boolean; av1: boolean; ac3: boolean; eac3: boolean; flac: boolean; opus: boolean }
+export interface PlaybackInfo {
+  mode: "direct" | "hls";
+  url: string;
+  session: string | null;
+  start: number;            // where the stream starts in the film (hls), seconds
+  duration: number;         // the whole film
+  summary: string;          // what's being done, e.g. "Converting video HEVC 10-bit HDR → 1080p H.264"
+  video: "copy" | "convert" | "none";
+  audio: "copy" | "convert" | "none";
+}
+
 export const api = {
   status: () => get<Status>("/status"),
   setup: (b: { blofish_url: string; api_key: string; username: string; password: string }) => request<User>("POST", "/setup", b),
@@ -63,6 +76,8 @@ export const api = {
   continueWatching: () => get<Progress[]>("/progress"),
   allProgress: () => get<Progress[]>("/progress/all"),
   progress: (kind: PlayKind, id: number) => get<Progress | null>(`/progress/${kind}/${id}`),
+  playback: (kind: "movie" | "episode", id: number, start: number, caps: Caps) => request<PlaybackInfo>("POST", `/playback/${kind}/${id}`, { start, caps }),
+  stopHls: (session: string) => fetch(`/api/hls/${session}`, { method: "DELETE", credentials: "include", keepalive: true }).catch(() => undefined),
   saveProgress: (kind: PlayKind, id: number, b: SaveProgress) => request<void>("PUT", `/progress/${kind}/${id}`, b),
 };
 

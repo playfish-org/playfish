@@ -71,7 +71,6 @@
 .pf-player-top .icon-btn { color: #fff; font-size: 20px; }
 .pf-player-title { display: grid; flex: 1; min-width: 0; }
 .pf-player-title strong { font-size: 16px; }
-.pf-player:not(:hover) .pf-player-top { opacity: 0; }
 .pf-player-msg { max-width: 560px; padding: 24px; text-align: center; }
 .pf-player-msg h2 { margin: 0 0 10px; }
 .pf-toast, .pf-next {
@@ -80,3 +79,19 @@
 }
 .pf-toast { left: 50%; top: 70px; transform: translateX(-50%); }
 .pf-next { right: 24px; bottom: 90px; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 320px; }
+
+/* Player controls */
+.pf-controls {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; gap: 12px; align-items: center;
+  padding: 18px 18px 14px; background: linear-gradient(transparent, rgb(0 0 0 / 0.8)); transition: opacity 0.3s;
+}
+.pf-controls .icon-btn { color: #fff; font-size: 17px; min-width: 32px; }
+.pf-time { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 52px; text-align: center; }
+.pf-seek { flex: 1; accent-color: var(--accent); }
+.pf-volume { width: 90px; accent-color: var(--accent); }
+.pf-player.idle { cursor: none; }
+.pf-player.idle .pf-controls, .pf-player.idle .pf-player-top { opacity: 0; }
+.pf-player:not(.idle) .pf-player-top { opacity: 1; }
+.pf-spinner { position: absolute; z-index: 1; display: grid; justify-items: center; gap: 12px; pointer-events: none; text-align: center; padding: 0 24px; }
+.pf-chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: rgb(255 255 255 / 0.14); white-space: nowrap; }
+@media (max-width: 640px) { .pf-volume { display: none; } }
