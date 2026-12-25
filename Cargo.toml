@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/torrent-api", "apps/blofish-torrent", "apps/blofish-server", "apps/blofish-mount"]
+members = ["crates/torrent-api", "crates/blofish-model", "apps/blofish-torrent", "apps/blofish-server", "apps/blofish-mount"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,6 +20,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 chrono = { version = "0.4", features = ["serde"] }
 torrent-api = { path = "crates/torrent-api" }
+blofish-model = { path = "crates/blofish-model" }
 
 [profile.release]
 lto = "thin"
