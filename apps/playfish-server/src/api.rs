@@ -50,6 +50,7 @@ pub fn router() -> Router<AppState> {
         .route("/progress", get(continue_watching))
         .route("/progress/all", get(all_progress))
         .route("/progress/{kind}/{id}", put(save_progress).get(progress))
+        .merge(crate::lists::routes())
         .fallback(|| async { AppError::NotFound })
 }
 
@@ -662,7 +663,7 @@ async fn save_progress(State(s): State<AppState>, CurrentUser(u): CurrentUser, P
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, kind, item_id) DO UPDATE SET position = excluded.position, duration = excluded.duration,
              watched = MAX(watched, excluded.watched), title = excluded.title, subtitle = excluded.subtitle,
-             poster_url = excluded.poster_url, series_id = excluded.series_id, updated_at = excluded.updated_at",
+             poster_url = excluded.poster_url, series_id = excluded.series_id, updated_at = excluded.updated_at, hidden = 0",
     )
     .bind(u.user_id)
     .bind(&kind)
@@ -695,7 +696,7 @@ async fn progress(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((
 async fn continue_watching(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Progress>>> {
     Ok(Json(
         sqlx::query_as(
-            "SELECT * FROM progress WHERE user_id = ? AND kind IN ('movie', 'episode') AND watched = 0 AND position >= 30
+            "SELECT * FROM progress WHERE user_id = ? AND kind IN ('movie', 'episode') AND watched = 0 AND hidden = 0 AND position >= 30
              ORDER BY updated_at DESC LIMIT 20",
         )
         .bind(u.user_id)

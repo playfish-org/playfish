@@ -5,7 +5,8 @@ import type { Artist, Library, Movie, Series } from "../src/api/types";
 import { EmptyState, Loading, PageHeader, SearchInput } from "../src/components/ui";
 import { decade, languageName, ListControls, titleSort, useListView, type ListConfig } from "../src/lib/listView";
 import { api, type Progress } from "./api";
-import { ArtistCard, MovieCard, SeriesCard, progressOf, useProgress } from "./shared";
+import { ArtistCard, MovieCard, SeriesCard, progressOf, useProgress, watchedEpisodes } from "./shared";
+import { useRatings } from "./actions";
 
 /** The titles in a library: those whose root folder is one of its folders. */
 function inLibrary<T extends { root_folder_id: number }>(lib: Library, items: T[] | undefined): T[] {
@@ -29,7 +30,7 @@ function Grid({ children }: { children: React.ReactNode }) {
   return <div className="poster-grid">{children}</div>;
 }
 
-function movieConfig(lib: Library, progress: Map<string, Progress>): ListConfig<Movie> {
+function movieConfig(lib: Library, progress: Map<string, Progress>, ratings: Map<string, number>): ListConfig<Movie> {
   const p = (m: Movie) => progressOf(progress, "movie", m.id);
   return {
     storageKey: `playfish.${lib.slug}`,
@@ -53,6 +54,7 @@ function movieConfig(lib: Library, progress: Map<string, Progress>): ListConfig<
       { key: "added", label: "Date Added", value: (m) => m.added_at, desc: true },
       { key: "imported", label: "Date Downloaded", value: (m) => m.file?.imported_at, desc: true },
       { key: "viewed", label: "Date Viewed", value: (m) => p(m)?.updated_at ?? null, desc: true },
+      { key: "rating", label: "My Rating", value: (m) => ratings.get(`movie:${m.id}`) ?? null, desc: true },
     ],
     defaultSort: "title",
   };
@@ -61,9 +63,10 @@ function movieConfig(lib: Library, progress: Map<string, Progress>): ListConfig<
 function MovieLibrary({ lib }: { lib: Library }) {
   const movies = useQuery({ queryKey: ["movies"], queryFn: api.movies });
   const progress = useProgress();
+  const ratings = useRatings();
   const [q, setQ] = useState("");
   const items = inLibrary(lib, movies.data).filter((m) => m.file);
-  const view = useListView(movieConfig(lib, progress), movies.data ? items : undefined, q);
+  const view = useListView(movieConfig(lib, progress, ratings), movies.data ? items : undefined, q);
   return (
     <div className="page">
       <PageHeader title={lib.name} actions={<SearchInput value={q} onChange={setQ} placeholder={`Search ${lib.name.toLowerCase()}`} />} />
@@ -85,12 +88,16 @@ function MovieLibrary({ lib }: { lib: Library }) {
   );
 }
 
-function seriesConfig(lib: Library): ListConfig<Series> {
+function seriesConfig(lib: Library, seen: Map<number, number>, ratings: Map<string, number>): ListConfig<Series> {
+  const watched = (s: Series) => seen.get(s.id) ?? 0;
   return {
     storageKey: `playfish.${lib.slug}`,
     id: (s) => s.id,
     text: (s) => s.title,
     quick: [
+      { key: "unwatched", label: "Unwatched", test: (s) => watched(s) < s.episode_file_count },
+      { key: "progress", label: "In progress", test: (s) => watched(s) > 0 && watched(s) < s.episode_file_count },
+      { key: "watched", label: "Watched", test: (s) => watched(s) > 0 && watched(s) >= s.episode_file_count },
       { key: "continuing", label: "Continuing", test: (s) => s.status === "continuing" },
       { key: "ended", label: "Ended", test: (s) => s.status === "ended" },
     ],
@@ -104,6 +111,8 @@ function seriesConfig(lib: Library): ListConfig<Series> {
       { key: "year", label: "Year", value: (s) => s.year, desc: true },
       { key: "added", label: "Date Added", value: (s) => s.added_at, desc: true },
       { key: "episodes", label: "Episodes", value: (s) => s.episode_file_count, desc: true },
+      { key: "left", label: "Episodes Left", value: (s) => Math.max(0, s.episode_file_count - watched(s)), desc: true },
+      { key: "rating", label: "My Rating", value: (s) => ratings.get(`series:${s.id}`) ?? null, desc: true },
     ],
     defaultSort: "title",
   };
@@ -111,9 +120,11 @@ function seriesConfig(lib: Library): ListConfig<Series> {
 
 function SeriesLibrary({ lib }: { lib: Library }) {
   const series = useQuery({ queryKey: ["series"], queryFn: api.series });
+  const seen = watchedEpisodes(useProgress());
+  const ratings = useRatings();
   const [q, setQ] = useState("");
   const items = inLibrary(lib, series.data).filter((s) => s.episode_file_count > 0);
-  const view = useListView(seriesConfig(lib), series.data ? items : undefined, q);
+  const view = useListView(seriesConfig(lib, seen, ratings), series.data ? items : undefined, q);
   return (
     <div className="page">
       <PageHeader title={lib.name} actions={<SearchInput value={q} onChange={setQ} placeholder={`Search ${lib.name.toLowerCase()}`} />} />
@@ -126,7 +137,7 @@ function SeriesLibrary({ lib }: { lib: Library }) {
           <ListControls view={view} noun={["series", "series"]} />
           <Grid>
             {view.shown.map((s) => (
-              <SeriesCard key={s.id} s={s} />
+              <SeriesCard key={s.id} s={s} watched={seen.get(s.id)} />
             ))}
           </Grid>
         </>

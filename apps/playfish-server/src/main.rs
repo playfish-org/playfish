@@ -8,6 +8,7 @@ mod db;
 mod error;
 mod hwaccel;
 mod library;
+mod lists;
 mod state;
 mod static_files;
 mod stream;

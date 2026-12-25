@@ -37,6 +37,13 @@ export function useProgress() {
   return map;
 }
 
+/** Watched episodes per series, from someone's progress. */
+export function watchedEpisodes(map: Map<string, Progress>): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const p of map.values()) if (p.kind === "episode" && p.watched && p.series_id) out.set(p.series_id, (out.get(p.series_id) ?? 0) + 1);
+  return out;
+}
+
 export function progressOf(map: Map<string, Progress>, kind: PlayKind, id: number): Progress | undefined {
   return map.get(`${kind}:${id}`);
 }
@@ -80,11 +87,24 @@ export function MovieCard({ m, p }: { m: Movie; p?: Progress }) {
   );
 }
 
-export function SeriesCard({ s }: { s: Series }) {
+/** A series' poster; `watched`: how many of its episodes someone has watched. */
+export function SeriesCard({ s, watched }: { s: Series; watched?: number }) {
+  const left = watched === undefined ? 0 : Math.max(0, s.episode_file_count - watched);
   return (
     <Link to={`/series/${s.id}`} className="media-card">
       <div className="media-card-poster">
         <Poster url={s.poster_url} title={s.title} kind="tv" />
+        {watched !== undefined && watched > 0 && left === 0 ? (
+          <span className="pf-watched" title="All watched" aria-label="All watched">
+            ✓
+          </span>
+        ) : (
+          watched !== undefined && watched > 0 && (
+            <span className="pf-count" title={`${left} episode${left === 1 ? "" : "s"} left to watch`}>
+              {left}
+            </span>
+          )
+        )}
       </div>
       <div className="media-card-meta">
         <div className="media-card-title" title={s.title}>

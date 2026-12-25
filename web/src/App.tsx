@@ -13,6 +13,7 @@ import { AlbumPage, ArtistPage } from "./MusicPages";
 import Player from "./Player";
 import SettingsPage from "./SettingsPage";
 import PreferencesPage from "./PreferencesPage";
+import { PlaylistPage, PlaylistsPage, WatchlistPage } from "./ListsPages";
 import { PlayfishMark, playable, STATUS_KEY } from "./shared";
 
 export default function App() {
@@ -33,6 +34,9 @@ export default function App() {
         <Route path="/artist/:id" element={<ArtistPage />} />
         <Route path="/album/:id" element={<AlbumPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
+        <Route path="/watchlist" element={<WatchlistPage />} />
+        <Route path="/playlists" element={<PlaylistsPage />} />
+        <Route path="/playlist/:id" element={<PlaylistPage />} />
         {s.user.role === "admin" && <Route path="/settings" element={<SettingsPage />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
@@ -88,6 +92,14 @@ function Layout({ user }: { user: User }) {
           </div>
           <div className="nav-section">
             <div className="nav-title">You</div>
+            <NavLink to="/watchlist" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+              {Icons.star}
+              <span>Watchlist</span>
+            </NavLink>
+            <NavLink to="/playlists" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+              {Icons.list}
+              <span>Playlists</span>
+            </NavLink>
             <NavLink to="/preferences" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
               {Icons.user}
               <span>Preferences</span>

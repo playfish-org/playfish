@@ -6,6 +6,8 @@ import MediaHero from "../src/components/MediaHero";
 import { ErrorState, Loading, Poster } from "../src/components/ui";
 import { api, streamUrl } from "./api";
 import { clock } from "./shared";
+import { AddToPlaylist, Stars, useRatings } from "./actions";
+import type { NewEntry } from "./api";
 
 export function ArtistPage() {
   const id = Number(useParams().id);
@@ -44,6 +46,7 @@ export function AlbumPage() {
   const id = Number(useParams().id);
   const album = useQuery({ queryKey: ["album", id], queryFn: () => api.album(id) });
   const [current, setCurrent] = useState<number | null>(null);
+  const ratings = useRatings();
   if (album.isPending) return <Loading />;
   if (album.isError) return <ErrorState error={album.error} retry={() => void album.refetch()} />;
   const a = album.data;
@@ -51,6 +54,7 @@ export function AlbumPage() {
   const discs = new Set(tracks.map((t) => t.disc)).size;
   const playing: Track | undefined = current === null ? undefined : tracks[current];
   const runtime = tracks.reduce((n, t) => n + (t.duration_ms ?? 0), 0) / 1000;
+  const entry = (t: Track): NewEntry => ({ kind: "track", item_id: t.id, parent_id: a.id, title: t.title, subtitle: `${a.artist_name} · ${a.title}`, poster_url: a.cover_url, duration: t.duration_ms ? t.duration_ms / 1000 : null });
   return (
     <MediaHero
       title={a.title}
@@ -71,9 +75,13 @@ export function AlbumPage() {
       }
       actions={
         tracks.length > 0 && (
-          <button className="btn btn-primary" onClick={() => setCurrent(0)}>
-            ▶ Play album
-          </button>
+          <>
+            <button className="btn btn-primary" onClick={() => setCurrent(0)}>
+              ▶ Play album
+            </button>
+            <AddToPlaylist kind="music" items={() => tracks.map(entry)} />
+            <Stars kind="album" id={a.id} rating={ratings.get(`album:${a.id}`)} />
+          </>
         )
       }
     >
@@ -85,6 +93,7 @@ export function AlbumPage() {
               <span className="pf-track-title">{t.title}</span>
               <span className="pf-track-len muted small">{t.duration_ms ? clock(t.duration_ms / 1000) : ""}</span>
             </button>
+            <AddToPlaylist kind="music" label="+" className="icon-btn" items={() => [entry(t)]} />
           </li>
         ))}
       </ol>

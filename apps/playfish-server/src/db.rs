@@ -10,6 +10,7 @@ pub async fn connect(config_dir: &Path) -> anyhow::Result<SqlitePool> {
     let opts = SqliteConnectOptions::from_str(&format!("sqlite://{}", path.display()))?
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
         .busy_timeout(std::time::Duration::from_secs(10));
     let pool = SqlitePoolOptions::new().max_connections(4).connect_with(opts).await?;
     sqlx::migrate!("./migrations").run(&pool).await.context("run migrations")?;

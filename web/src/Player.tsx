@@ -25,6 +25,9 @@ export default function Player() {
   const sid = seriesId ?? episode.data?.series_id ?? null;
   const series = useQuery({ queryKey: ["series", sid], queryFn: () => api.seriesDetail(sid!), enabled: isEpisode && !!sid });
   const saved = useQuery({ queryKey: ["progress", kind, n], queryFn: () => api.progress(isMovie ? "movie" : "episode", n), staleTime: 0, enabled: isMovie || isEpisode });
+  const playlistId = Number(search.get("playlist")) || null;
+  const pos = Number(search.get("pos") ?? -1);
+  const playlist = useQuery({ queryKey: ["playlist", playlistId], queryFn: () => api.playlist(playlistId!), enabled: !!playlistId });
   const tracks = useQuery({ queryKey: ["tracks", kind, n], queryFn: () => api.tracks(isMovie ? "movie" : "episode", n), enabled: isMovie || isEpisode, retry: false });
   const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs });
 
@@ -34,7 +37,7 @@ export default function Player() {
   if (details.isError) return <div className="pf-player"><div className="pf-player-msg">Couldn't load this: {String(details.error)}</div></div>;
 
   let meta: SaveProgress & { title: string; subtitle: string };
-  let next: { id: number; label: string } | null = null;
+  let next: Next | null = null;
   if (isMovie) {
     const m = movie.data!;
     meta = { position: 0, duration: 0, title: m.title, subtitle: m.year ? String(m.year) : "", poster_url: m.poster_url, series_id: null };
@@ -47,7 +50,14 @@ export default function Player() {
       .filter((x) => x.file && x.season > 0)
       .sort((a, b) => a.season - b.season || a.episode - b.episode);
     const i = eps.findIndex((x) => x.id === e.id);
-    if (i >= 0 && i + 1 < eps.length) next = { id: eps[i + 1].id, label: `${episodeCode(eps[i + 1].season, eps[i + 1].episode)} · ${eps[i + 1].title}` };
+    if (i >= 0 && i + 1 < eps.length) next = { id: eps[i + 1].id, label: `${episodeCode(eps[i + 1].season, eps[i + 1].episode)} · ${eps[i + 1].title}`, kind: "episode", query: `series=${e.series_id}` };
+  }
+  // In a playlist, "next" is its next video.
+  if (playlistId && playlist.data) {
+    const entries = playlist.data.entries;
+    const after = entries.slice(pos + 1).findIndex((e) => e.kind !== "track");
+    const e = after >= 0 ? entries[pos + 1 + after] : undefined;
+    next = e ? { id: e.item_id, label: `${e.title}${e.subtitle ? ` · ${e.subtitle}` : ""}`, kind: e.kind as "movie" | "episode", query: `playlist=${playlistId}&pos=${pos + 1 + after}${e.kind === "episode" && e.parent_id ? `&series=${e.parent_id}` : ""}` } : null;
   }
   const p = saved.data;
   const start = search.get("from") === "0" ? 0 : p && !p.watched && p.position >= RESUME_MIN && p.position < p.duration - RESUME_MIN ? p.position : 0;
@@ -61,7 +71,6 @@ export default function Player() {
       start={start}
       meta={meta}
       next={next}
-      seriesId={meta.series_id ?? null}
       tracks={t}
       prefs={pr}
       initial={firstChoice(t, pr)}
@@ -84,6 +93,10 @@ export function firstChoice(t: Tracks, p: Prefs): Choice {
   const sub = p.subtitle_mode === "always" ? (full ?? forced) : p.subtitle_mode === "foreign" ? (foreign ? (full ?? forced) : forced) : p.subtitle_mode === "forced" ? forced : undefined;
   return { audio: audio?.index ?? null, subtitle: sub?.id ?? null, quality: p.quality };
 }
+
+/** What plays after this: the next episode, or the next video in a playlist. */
+interface Next { id: number; label: string; kind: "movie" | "episode"; query: string }
+const nextLink = (n: Next) => `/play/${n.kind}/${n.id}?${n.query}`;
 
 /** What in a choice changes how the file is played (subtitle files beside it don't). */
 const serverKey = (c: Choice) => `${c.audio}|${c.subtitle?.startsWith("e") ? c.subtitle : ""}|${c.quality}`;
@@ -121,7 +134,6 @@ function Video({
   start,
   meta,
   next,
-  seriesId,
   tracks,
   prefs,
   initial,
@@ -130,8 +142,7 @@ function Video({
   id: number;
   start: number;
   meta: SaveProgress & { title: string; subtitle: string };
-  next: { id: number; label: string } | null;
-  seriesId: number | null;
+  next: Next | null;
   tracks: Tracks;
   prefs: Prefs;
   initial: Choice;
@@ -346,12 +357,12 @@ function Video({
   useEffect(() => {
     if (countdown === null) return;
     if (countdown <= 0) {
-      if (next) navigate(`/play/episode/${next.id}?series=${seriesId ?? ""}`, { replace: true });
+      if (next) navigate(nextLink(next), { replace: true });
       return;
     }
     const t = window.setTimeout(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
     return () => window.clearTimeout(t);
-  }, [countdown, next, seriesId, navigate]);
+  }, [countdown, next, navigate]);
 
   const seek = (to: number) => {
     const v = ref.current;
@@ -426,8 +437,8 @@ function Video({
           </span>
         )}
         {next && (
-          <Link to={`/play/episode/${next.id}?series=${seriesId ?? ""}`} replace className="btn btn-sm" title={next.label}>
-            Next episode ▶
+          <Link to={nextLink(next)} replace className="btn btn-sm" title={next.label}>
+            {next.kind === "episode" && !next.query.includes("playlist") ? "Next episode ▶" : "Next ▶"}
           </Link>
         )}
       </div>
@@ -626,7 +637,7 @@ function Video({
           <span className="muted small">{countdown !== null ? `Up next in ${countdown} s` : "Up next"}</span>
           <strong>{next.label}</strong>
           <div className="pf-next-actions">
-            <Link to={`/play/episode/${next.id}?series=${seriesId ?? ""}`} replace className="btn btn-primary">
+            <Link to={nextLink(next)} replace className="btn btn-primary">
               ▶ Play now
             </Link>
             {countdown !== null && (

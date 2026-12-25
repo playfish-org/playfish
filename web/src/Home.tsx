@@ -4,11 +4,40 @@ import { Link } from "react-router";
 import Shelf from "../src/components/Shelf";
 import { EmptyState, Loading, Poster } from "../src/components/ui";
 import { api, type Progress } from "./api";
-import { MovieCard, ProgressBar, SeriesCard, useProgress, progressOf } from "./shared";
+import { MovieCard, ProgressBar, SeriesCard, useProgress, progressOf, watchedEpisodes } from "./shared";
+import { Popover, useRefreshState, useWatchlist } from "./actions";
 
 function ContinueCard({ p }: { p: Progress }) {
   const to = p.kind === "episode" ? `/play/episode/${p.item_id}?series=${p.series_id ?? ""}` : `/play/${p.kind}/${p.item_id}`;
+  const refresh = useRefreshState();
   return (
+    <div className="pf-card-wrap">
+      <Popover label="⋯" className="pf-card-menu" title="More">
+        {(close) => (
+          <>
+            <button
+              onClick={async () => {
+                await api.hideProgress(p.kind, p.item_id);
+                refresh();
+                close();
+              }}
+            >
+              Remove from Continue watching
+            </button>
+            <button
+              onClick={async () => {
+                await api.setWatched(true, [{ kind: p.kind, id: p.item_id, series_id: p.series_id }]);
+                refresh();
+                close();
+              }}
+            >
+              Mark watched
+            </button>
+            {p.kind === "episode" && p.series_id && <Link to={`/series/${p.series_id}`}>Go to the series</Link>}
+            {p.kind === "movie" && <Link to={`/movie/${p.item_id}`}>Go to the movie</Link>}
+          </>
+        )}
+      </Popover>
     <Link to={to} className="media-card">
       <div className="media-card-poster">
         <Poster url={p.poster_url} title={p.title} kind={p.kind === "episode" ? "tv" : "movie"} />
@@ -24,6 +53,7 @@ function ContinueCard({ p }: { p: Progress }) {
         </div>
       </div>
     </Link>
+    </div>
   );
 }
 
@@ -40,6 +70,8 @@ export default function Home() {
   const movies = useQuery({ queryKey: ["movies"], queryFn: api.movies });
   const series = useQuery({ queryKey: ["series"], queryFn: api.series });
   const progress = useProgress();
+  const watchlist = useWatchlist();
+  const seen = watchedEpisodes(progress);
   // A fresh pick each visit, steady while on the page.
   const [seed] = useState(() => Math.floor(Math.random() * 2 ** 31));
   if (movies.isPending || series.isPending) return <Loading />;
@@ -64,6 +96,18 @@ export default function Home() {
           ))}
         </Shelf>
       )}
+      {watchlist.list.length > 0 && (
+        <Shelf title={<Link to="/watchlist">Your watchlist</Link>}>
+          {watchlist.list.map((w) => {
+            if (w.kind === "movie") {
+              const m = movies.data?.find((x) => x.id === w.item_id);
+              return m && <MovieCard key={`m${m.id}`} m={m} p={progressOf(progress, "movie", m.id)} />;
+            }
+            const s = series.data?.find((x) => x.id === w.item_id);
+            return s && <SeriesCard key={`s${s.id}`} s={s} watched={seen.get(s.id)} />;
+          })}
+        </Shelf>
+      )}
       {!!newMovies.length && (
         <Shelf title="Recently added movies">
           {newMovies.map((m) => (
@@ -74,7 +118,7 @@ export default function Home() {
       {!!newSeries.length && (
         <Shelf title="Recently added series">
           {newSeries.map((s) => (
-            <SeriesCard key={s.id} s={s} />
+            <SeriesCard key={s.id} s={s} watched={seen.get(s.id)} />
           ))}
         </Shelf>
       )}

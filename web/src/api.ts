@@ -102,6 +102,19 @@ export interface Prefs {
 /** What's picked in the player: a sound track, subtitles (a track id), a quality. */
 export interface Choice { audio: number | null; subtitle: string | null; quality: Quality }
 
+export interface Rating { kind: string; item_id: number; rating: number }   // out of 10
+export interface Listed { kind: "movie" | "series"; item_id: number; added_at: string }
+export interface Mark { kind: PlayKind; id: number; title?: string; subtitle?: string; poster_url?: string | null; series_id?: number | null }
+export interface PlaylistEntry {
+  id: number;                 // the entry (for removing and reordering)
+  kind: PlayKind; item_id: number;
+  parent_id: number | null;   // the series of an episode, the album of a track
+  title: string; subtitle: string; poster_url: string | null; duration: number | null;
+}
+export interface Playlist { id: number; name: string; kind: "video" | "music"; items: number; duration: number; posters: string[]; updated_at: string }
+export interface PlaylistDetail extends Playlist { entries: PlaylistEntry[] }
+export type NewEntry = Omit<PlaylistEntry, "id">;
+
 export const api = {
   status: () => get<Status>("/status"),
   setup: (b: { blofish_url: string; api_key: string; username: string; password: string }) => request<User>("POST", "/setup", b),
@@ -119,6 +132,21 @@ export const api = {
   gpu: () => get<GpuSettings>("/settings/gpu"),
   setGpu: (mode: GpuMode, device: string | null) => request<GpuSettings>("PUT", "/settings/gpu", { mode, device }),
   testGpus: () => request<GpuSettings>("POST", "/settings/gpu/test"),
+  setWatched: (watched: boolean, items: Mark[]) => request<void>("PUT", "/watched", { watched, items }),
+  hideProgress: (kind: PlayKind, id: number) => request<void>("POST", `/progress/${kind}/${id}/hide`),
+  ratings: () => get<Rating[]>("/ratings"),
+  rate: (kind: string, id: number, rating: number | null) => request<void>("PUT", `/ratings/${kind}/${id}`, { rating }),
+  watchlist: () => get<Listed[]>("/watchlist"),
+  addToWatchlist: (kind: "movie" | "series", id: number) => request<void>("PUT", `/watchlist/${kind}/${id}`),
+  removeFromWatchlist: (kind: "movie" | "series", id: number) => request<void>("DELETE", `/watchlist/${kind}/${id}`),
+  playlists: () => get<Playlist[]>("/playlists"),
+  playlist: (id: number) => get<PlaylistDetail>(`/playlists/${id}`),
+  createPlaylist: (name: string, kind: "video" | "music", items: NewEntry[]) => request<PlaylistDetail>("POST", "/playlists", { name, kind, items }),
+  renamePlaylist: (id: number, name: string) => request<PlaylistDetail>("PUT", `/playlists/${id}`, { name }),
+  deletePlaylist: (id: number) => request<void>("DELETE", `/playlists/${id}`),
+  addToPlaylist: (id: number, items: NewEntry[]) => request<PlaylistDetail>("POST", `/playlists/${id}/items`, { items }),
+  removeFromPlaylist: (id: number, entry: number) => request<PlaylistDetail>("DELETE", `/playlists/${id}/items/${entry}`),
+  reorderPlaylist: (id: number, entries: number[]) => request<PlaylistDetail>("PUT", `/playlists/${id}/order`, { entries }),
   continueWatching: () => get<Progress[]>("/progress"),
   allProgress: () => get<Progress[]>("/progress/all"),
   progress: (kind: PlayKind, id: number) => get<Progress | null>(`/progress/${kind}/${id}`),
