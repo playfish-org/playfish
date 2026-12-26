@@ -6,7 +6,7 @@
 
 //! Serves the embedded web app (web/dist-playfish), with index.html for client-side routes.
 
-use axum::http::{header, StatusCode, Uri};
+use axum::http::{StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use rust_embed::RustEmbed;
 
@@ -23,6 +23,7 @@ pub async fn serve(uri: Uri) -> Response {
     }
     match Assets::get("index.html") {
         Some(index) => ([(header::CACHE_CONTROL, "no-cache")], Html(index.data)).into_response(),
-        None => (StatusCode::OK, Html("<h1>Playfish</h1><p>The web app was not built. Run <code>npm run build:playfish</code> in <code>web/</code>.</p>")).into_response(),
+        None => (StatusCode::OK, Html("<h1>Playfish</h1><p>The web app was not built. Run <code>npm run build:playfish</code> in <code>web/</code>.</p>"))
+            .into_response(),
     }
 }

@@ -1,0 +1,8 @@
+# rustfmt.toml
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# How `cargo fmt` lays out the Rust code: wide lines, as the code is written.
+
+max_width = 160
+use_small_heuristics = "Max"

@@ -8,7 +8,7 @@
 //! folder next to it ("Subs/2_English.srt", "Subs/<episode>/3_English.srt"), as releases come.
 //! They're shown as text over the video, converted to WebVTT by ffmpeg.
 
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -31,11 +31,10 @@ pub fn sidecars(video: &Path) -> Vec<Sidecar> {
     let Some(dir) = video.parent() else { return vec![] };
     let stem = video.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     let is_text = |p: &Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| TEXT_EXTS.contains(&e.to_ascii_lowercase().as_str()));
-    let files = |d: &Path| -> Vec<PathBuf> { std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && is_text(p)).collect() };
-    let mut found: Vec<PathBuf> = files(dir)
-        .into_iter()
-        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with(&stem)))
-        .collect();
+    let files =
+        |d: &Path| -> Vec<PathBuf> { std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && is_text(p)).collect() };
+    let mut found: Vec<PathBuf> =
+        files(dir).into_iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with(&stem))).collect();
     // A Subs folder: its files when it's the video's own folder; for a season folder full of
     // episodes, only the folder named after this episode.
     let sub_dirs = std::fs::read_dir(dir)
@@ -76,7 +75,12 @@ fn videos_in(dir: &Path) -> usize {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x.to_ascii_lowercase().as_str(), "mkv" | "mp4" | "m4v" | "avi" | "mov" | "ts" | "webm")))
+        .filter(|e| {
+            e.path()
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| matches!(x.to_ascii_lowercase().as_str(), "mkv" | "mp4" | "m4v" | "avi" | "mov" | "ts" | "webm"))
+        })
         .count()
 }
 
@@ -92,7 +96,10 @@ fn words_after(file: &str, stem: &str) -> Vec<String> {
 /// ISO 639-2 code for a language as file names and tags spell it ("en", "eng", "English").
 pub fn language_code(word: &str) -> Option<String> {
     let w = word.to_lowercase();
-    LANGUAGES.iter().find(|(code2, code3, alt, name)| w == *code2 || w == *code3 || (!alt.is_empty() && w == *alt) || w == name.to_lowercase()).map(|(_, c3, _, _)| c3.to_string())
+    LANGUAGES
+        .iter()
+        .find(|(code2, code3, alt, name)| w == *code2 || w == *code3 || (!alt.is_empty() && w == *alt) || w == name.to_lowercase())
+        .map(|(_, c3, _, _)| c3.to_string())
 }
 
 /// A language's English name from its ISO 639-1/639-2 code (bibliographic or terminology).

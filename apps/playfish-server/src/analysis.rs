@@ -8,9 +8,9 @@
 //! the timeline (one every ten seconds, ten by ten on a sheet), and where a season's intros and
 //! credits are (by comparing the sound of neighbouring episodes, see fingerprint.rs).
 
-use crate::fingerprint::{fingerprint, shared_span, HOP_SECONDS, RATE};
+use crate::fingerprint::{HOP_SECONDS, RATE, fingerprint, shared_span};
 use crate::transcode::Probe;
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
@@ -158,7 +158,9 @@ async fn previews(dir: &Path, key: &str, input: &Path, probe: &Probe) -> anyhow:
     let Some(v) = &probe.video else { bail!("no video") };
     let height = ((PREVIEW_WIDTH as f64 * v.height.max(1) as f64 / v.width.max(1) as f64 / 2.0).round() as u32 * 2).max(2);
     let size = if v.hdr {
-        format!("zscale=w={PREVIEW_WIDTH}:h={height}:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=pc,format=yuvj420p")
+        format!(
+            "zscale=w={PREVIEW_WIDTH}:h={height}:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=pc,format=yuvj420p"
+        )
     } else {
         format!("scale={PREVIEW_WIDTH}:{height},format=yuvj420p")
     };
@@ -182,7 +184,15 @@ async fn previews(dir: &Path, key: &str, input: &Path, probe: &Probe) -> anyhow:
     if sheets == 0 {
         bail!("ffmpeg made no thumbnails");
     }
-    let m = PreviewManifest { interval: PREVIEW_EVERY, width: PREVIEW_WIDTH, height, columns: TILES, rows: TILES, sheets, count: (probe.duration / PREVIEW_EVERY).ceil() as u32 };
+    let m = PreviewManifest {
+        interval: PREVIEW_EVERY,
+        width: PREVIEW_WIDTH,
+        height,
+        columns: TILES,
+        rows: TILES,
+        sheets,
+        count: (probe.duration / PREVIEW_EVERY).ceil() as u32,
+    };
     tokio::fs::write(tmp.join("manifest.json"), serde_json::to_vec(&m)?).await?;
     let done = dir.join(key);
     let _ = tokio::fs::remove_dir_all(&done).await;
@@ -308,7 +318,12 @@ pub fn from_chapters(probe: &Probe) -> Markers {
     let named = |words: &[&str]| probe.chapters.iter().find(|c| words.iter().any(|w| c.title.to_lowercase().contains(w)));
     let intro = named(&["intro", "opening"]);
     let credits = named(&["credits", "end titles", "ending"]);
-    Markers { intro_start: intro.map(|c| c.start), intro_end: intro.map(|c| c.end), credits_start: credits.map(|c| c.start), credits_end: credits.map(|c| c.end) }
+    Markers {
+        intro_start: intro.map(|c| c.start),
+        intro_end: intro.map(|c| c.end),
+        credits_start: credits.map(|c| c.start),
+        credits_end: credits.map(|c| c.end),
+    }
 }
 
 #[cfg(test)]
@@ -317,7 +332,9 @@ mod tests {
 
     #[test]
     fn looks_at_the_ends() {
-        let close = |a: ((f64, f64), (f64, f64)), b: ((f64, f64), (f64, f64))| [a.0 .0 - b.0 .0, a.0 .1 - b.0 .1, a.1 .0 - b.1 .0, a.1 .1 - b.1 .1].iter().all(|d| d.abs() < 1e-6);
+        let close = |a: ((f64, f64), (f64, f64)), b: ((f64, f64), (f64, f64))| {
+            [a.0.0 - b.0.0, a.0.1 - b.0.1, a.1.0 - b.1.0, a.1.1 - b.1.1].iter().all(|d| d.abs() < 1e-6)
+        };
         assert!(close(windows(1300.0), ((0.0, 585.0), (845.0, 455.0))), "a 22-minute episode");
         assert!(close(windows(5400.0), ((0.0, 600.0), (4920.0, 480.0))), "a film-length one");
     }

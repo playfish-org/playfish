@@ -230,8 +230,40 @@ pub fn encoder_args(accel: &Accel, max_kbps: u32) -> Vec<String> {
     let s = |x: &str| x.to_string();
     let (max, buf) = (format!("{max_kbps}k"), format!("{}k", max_kbps * 2));
     match accel.kind {
-        Kind::Nvenc => vec![s("-c:v"), s("h264_nvenc"), s("-preset"), s("p4"), s("-rc"), s("vbr"), s("-cq"), s("23"), s("-b:v"), s("0"), s("-maxrate"), max, s("-bufsize"), buf, s("-profile:v"), s("high"), s("-forced-idr"), s("1")],
-        Kind::Vaapi => vec![s("-c:v"), s("h264_vaapi"), s("-rc_mode"), s("VBR"), s("-b:v"), format!("{}k", max_kbps * 2 / 3), s("-maxrate"), max, s("-bufsize"), buf, s("-profile:v"), s("high")],
+        Kind::Nvenc => vec![
+            s("-c:v"),
+            s("h264_nvenc"),
+            s("-preset"),
+            s("p4"),
+            s("-rc"),
+            s("vbr"),
+            s("-cq"),
+            s("23"),
+            s("-b:v"),
+            s("0"),
+            s("-maxrate"),
+            max,
+            s("-bufsize"),
+            buf,
+            s("-profile:v"),
+            s("high"),
+            s("-forced-idr"),
+            s("1"),
+        ],
+        Kind::Vaapi => vec![
+            s("-c:v"),
+            s("h264_vaapi"),
+            s("-rc_mode"),
+            s("VBR"),
+            s("-b:v"),
+            format!("{}k", max_kbps * 2 / 3),
+            s("-maxrate"),
+            max,
+            s("-bufsize"),
+            buf,
+            s("-profile:v"),
+            s("high"),
+        ],
     }
 }
 
@@ -245,7 +277,8 @@ mod tests {
 
     #[test]
     fn choosing() {
-        let all = vec![found(Kind::Vaapi, Some("/dev/dri/renderD128"), true), found(Kind::Vaapi, Some("/dev/dri/renderD129"), true), found(Kind::Nvenc, None, true)];
+        let all =
+            vec![found(Kind::Vaapi, Some("/dev/dri/renderD128"), true), found(Kind::Vaapi, Some("/dev/dri/renderD129"), true), found(Kind::Nvenc, None, true)];
         assert_eq!(choose(Mode::Auto, None, &all).unwrap().kind, Kind::Nvenc, "NVIDIA first");
         assert_eq!(choose(Mode::Off, None, &all), None);
         let v = choose(Mode::Vaapi, Some("/dev/dri/renderD129"), &all).unwrap();

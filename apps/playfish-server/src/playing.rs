@@ -105,7 +105,19 @@ impl Playing {
 
     /// The player's report. Returns why the stream was stopped, if an admin stopped it.
     #[allow(clippy::too_many_arguments)]
-    pub fn report(&self, user_id: i64, username: &str, kind: &str, item_id: i64, position: f64, duration: f64, paused: bool, title: &str, subtitle: &str, poster_url: Option<&str>) -> Option<String> {
+    pub fn report(
+        &self,
+        user_id: i64,
+        username: &str,
+        kind: &str,
+        item_id: i64,
+        position: f64,
+        duration: f64,
+        paused: bool,
+        title: &str,
+        subtitle: &str,
+        poster_url: Option<&str>,
+    ) -> Option<String> {
         let k = key(user_id, kind, item_id);
         if let Some((_, why)) = self.stopped.lock().unwrap().get(&k) {
             return Some(why.clone());
@@ -219,7 +231,19 @@ mod tests {
     use super::*;
 
     fn start(p: &Playing) {
-        p.start(Start { user_id: 2, username: "kid".into(), kind: "movie".into(), item_id: 7, position: 0.0, duration: 100.0, mode: "convert", summary: "Converting".into(), session: Some("abc".into()), client: "Chrome on macOS".into(), address: "10.0.0.5".into() });
+        p.start(Start {
+            user_id: 2,
+            username: "kid".into(),
+            kind: "movie".into(),
+            item_id: 7,
+            position: 0.0,
+            duration: 100.0,
+            mode: "convert",
+            summary: "Converting".into(),
+            session: Some("abc".into()),
+            client: "Chrome on macOS".into(),
+            address: "10.0.0.5".into(),
+        });
     }
 
     #[test]
@@ -241,10 +265,21 @@ mod tests {
 
     #[test]
     fn clients() {
-        assert_eq!(client_name("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"), "Chrome on macOS");
-        assert_eq!(client_name("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"), "Safari on iPhone");
+        assert_eq!(
+            client_name("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"),
+            "Chrome on macOS"
+        );
+        assert_eq!(
+            client_name(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+            ),
+            "Safari on iPhone"
+        );
         assert_eq!(client_name("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"), "Firefox on Windows");
-        assert_eq!(client_name("Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 PlayfishTV/0.1.0"), "Playfish on Android TV");
+        assert_eq!(
+            client_name("Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 PlayfishTV/0.1.0"),
+            "Playfish on Android TV"
+        );
         assert_eq!(client_name("Playfish/0.1.0 (Apple TV; tvOS 26.0)"), "Playfish on Apple TV");
     }
 }

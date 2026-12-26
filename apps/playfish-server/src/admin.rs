@@ -9,8 +9,8 @@
 
 use crate::access::{self, Access};
 use crate::api::{CurrentUser, User};
-use crate::error::{bad, AppError, AppResult};
-use crate::state::{AppState, Transcoder, PRESETS};
+use crate::error::{AppError, AppResult, bad};
+use crate::state::{AppState, PRESETS, Transcoder};
 use axum::extract::{Path, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -42,7 +42,8 @@ struct Person {
 
 async fn users(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Person>>> {
     admin(&u)?;
-    let mut people: Vec<Person> = sqlx::query_as("SELECT user_id, username, role, first_seen, last_seen FROM people ORDER BY username COLLATE NOCASE").fetch_all(&s.db).await?;
+    let mut people: Vec<Person> =
+        sqlx::query_as("SELECT user_id, username, role, first_seen, last_seen FROM people ORDER BY username COLLATE NOCASE").fetch_all(&s.db).await?;
     for p in &mut people {
         p.access = access::of(&s.db, p.user_id, &p.role).await?;
     }

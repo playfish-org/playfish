@@ -10,9 +10,9 @@
 //! for a minute.
 
 use crate::access::{self, Access};
-use crate::api::{session_token, CurrentUser, SignedIn, User};
+use crate::api::{CurrentUser, SignedIn, User, session_token};
 use crate::db;
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -27,10 +27,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/profiles", get(list).post(create))
-        .route("/profiles/{id}", put(update).delete(remove))
-        .route("/profiles/{id}/switch", post(switch))
+    Router::new().route("/profiles", get(list).post(create)).route("/profiles/{id}", put(update).delete(remove)).route("/profiles/{id}/switch", post(switch))
 }
 
 /// Colours a new profile gets, in turn.
@@ -71,7 +68,10 @@ async fn ensure_main(s: &AppState, u: &User) -> AppResult<()> {
 
 async fn rows(s: &AppState, account: i64) -> AppResult<Vec<Row>> {
     // The main profile first, then the rest as they were made.
-    Ok(sqlx::query_as("SELECT id, name, color, pin_hash FROM profiles WHERE account_id = ? ORDER BY id = account_id DESC, created_at, id").bind(account).fetch_all(&s.db).await?)
+    Ok(sqlx::query_as("SELECT id, name, color, pin_hash FROM profiles WHERE account_id = ? ORDER BY id = account_id DESC, created_at, id")
+        .bind(account)
+        .fetch_all(&s.db)
+        .await?)
 }
 
 async fn list(State(s): State<AppState>, SignedIn(u): SignedIn) -> AppResult<Json<Vec<Profile>>> {
@@ -145,7 +145,12 @@ struct Update {
 }
 
 async fn owned_row(s: &AppState, u: &User, id: i64) -> AppResult<Row> {
-    sqlx::query_as("SELECT id, name, color, pin_hash FROM profiles WHERE id = ? AND account_id = ?").bind(id).bind(u.account_id).fetch_optional(&s.db).await?.ok_or(AppError::NotFound)
+    sqlx::query_as("SELECT id, name, color, pin_hash FROM profiles WHERE id = ? AND account_id = ?")
+        .bind(id)
+        .bind(u.account_id)
+        .fetch_optional(&s.db)
+        .await?
+        .ok_or(AppError::NotFound)
 }
 
 async fn update(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, Json(b): Json<Update>) -> AppResult<Json<Vec<Profile>>> {

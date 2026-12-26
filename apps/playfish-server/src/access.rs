@@ -81,7 +81,8 @@ pub async fn of(db: &SqlitePool, user_id: i64, role: &str) -> sqlx::Result<Acces
     if role == "admin" {
         return Ok(Access::default());
     }
-    let row: Option<(Option<String>, i64, bool, String)> = sqlx::query_as("SELECT libraries, max_level, allow_unrated, max_quality FROM access WHERE user_id = ?").bind(user_id).fetch_optional(db).await?;
+    let row: Option<(Option<String>, i64, bool, String)> =
+        sqlx::query_as("SELECT libraries, max_level, allow_unrated, max_quality FROM access WHERE user_id = ?").bind(user_id).fetch_optional(db).await?;
     Ok(match row {
         None => Access::default(),
         Some((libs, level, unrated, quality)) => Access {

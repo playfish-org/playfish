@@ -4,9 +4,9 @@
 //
 // Playfish's application error type and its HTTP responses.
 
+use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 
 #[derive(Debug)]
 pub enum AppError {

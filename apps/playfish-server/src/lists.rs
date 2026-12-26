@@ -9,7 +9,7 @@
 
 use crate::api::CurrentUser;
 use crate::db;
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -89,7 +89,12 @@ async fn set_watched(State(s): State<AppState>, CurrentUser(u): CurrentUser, Jso
             .execute(&mut *tx)
             .await?;
         } else {
-            sqlx::query("DELETE FROM progress WHERE user_id = ? AND kind = ? AND item_id = ?").bind(u.user_id).bind(&m.kind).bind(m.id).execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM progress WHERE user_id = ? AND kind = ? AND item_id = ?")
+                .bind(u.user_id)
+                .bind(&m.kind)
+                .bind(m.id)
+                .execute(&mut *tx)
+                .await?;
         }
     }
     tx.commit().await?;
@@ -159,7 +164,13 @@ async fn watchlist(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> Ap
 
 async fn watch_later(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>) -> AppResult<StatusCode> {
     kind_in(&kind, LISTED)?;
-    sqlx::query("INSERT OR IGNORE INTO watchlist (user_id, kind, item_id, added_at) VALUES (?, ?, ?, ?)").bind(u.user_id).bind(&kind).bind(id).bind(db::now()).execute(&s.db).await?;
+    sqlx::query("INSERT OR IGNORE INTO watchlist (user_id, kind, item_id, added_at) VALUES (?, ?, ?, ?)")
+        .bind(u.user_id)
+        .bind(&kind)
+        .bind(id)
+        .bind(db::now())
+        .execute(&s.db)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -219,7 +230,10 @@ async fn owned(s: &AppState, user_id: i64, id: i64) -> AppResult<Playlist> {
 }
 
 async fn posters(s: &AppState, id: i64) -> AppResult<Vec<String>> {
-    Ok(sqlx::query_scalar("SELECT DISTINCT poster_url FROM playlist_items WHERE playlist_id = ? AND poster_url IS NOT NULL ORDER BY position LIMIT 4").bind(id).fetch_all(&s.db).await?)
+    Ok(sqlx::query_scalar("SELECT DISTINCT poster_url FROM playlist_items WHERE playlist_id = ? AND poster_url IS NOT NULL ORDER BY position LIMIT 4")
+        .bind(id)
+        .fetch_all(&s.db)
+        .await?)
 }
 
 async fn playlists(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Playlist>>> {
@@ -267,7 +281,12 @@ async fn create_playlist(State(s): State<AppState>, CurrentUser(u): CurrentUser,
 async fn detail(s: &AppState, user_id: i64, id: i64) -> AppResult<PlaylistDetail> {
     let mut playlist = owned(s, user_id, id).await?;
     playlist.posters = posters(s, id).await?;
-    let entries = sqlx::query_as("SELECT id, kind, item_id, parent_id, title, subtitle, poster_url, duration FROM playlist_items WHERE playlist_id = ? ORDER BY position, id").bind(id).fetch_all(&s.db).await?;
+    let entries = sqlx::query_as(
+        "SELECT id, kind, item_id, parent_id, title, subtitle, poster_url, duration FROM playlist_items WHERE playlist_id = ? ORDER BY position, id",
+    )
+    .bind(id)
+    .fetch_all(&s.db)
+    .await?;
     Ok(PlaylistDetail { playlist, entries })
 }
 
@@ -280,7 +299,12 @@ struct Rename {
     name: String,
 }
 
-async fn rename_playlist(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, Json(b): Json<Rename>) -> AppResult<Json<PlaylistDetail>> {
+async fn rename_playlist(
+    State(s): State<AppState>,
+    CurrentUser(u): CurrentUser,
+    Path(id): Path<i64>,
+    Json(b): Json<Rename>,
+) -> AppResult<Json<PlaylistDetail>> {
     owned(&s, u.user_id, id).await?;
     let name = b.name.trim();
     if name.is_empty() {
@@ -316,7 +340,8 @@ async fn insert_items(s: &AppState, id: i64, kind: &str, items: &[Item]) -> AppR
         return Err(bad("a track needs its album"));
     }
     let mut tx = s.db.begin().await?;
-    let mut pos: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_items WHERE playlist_id = ?").bind(id).fetch_one(&mut *tx).await?;
+    let mut pos: i64 =
+        sqlx::query_scalar("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_items WHERE playlist_id = ?").bind(id).fetch_one(&mut *tx).await?;
     for i in items {
         sqlx::query("INSERT INTO playlist_items (playlist_id, position, kind, item_id, parent_id, title, subtitle, poster_url, duration, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .bind(id)
@@ -407,10 +432,12 @@ fn next_episode(detail: &blofish_model::SeriesDetail, touched: &[&Touched]) -> O
 }
 
 async fn next_up(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<NextUp>>> {
-    let touched: Vec<Touched> = sqlx::query_as("SELECT item_id, series_id, watched, position, updated_at FROM progress WHERE user_id = ? AND kind = 'episode' AND series_id IS NOT NULL")
-        .bind(u.user_id)
-        .fetch_all(&s.db)
-        .await?;
+    let touched: Vec<Touched> = sqlx::query_as(
+        "SELECT item_id, series_id, watched, position, updated_at FROM progress WHERE user_id = ? AND kind = 'episode' AND series_id IS NOT NULL",
+    )
+    .bind(u.user_id)
+    .fetch_all(&s.db)
+    .await?;
     let mut by_series: std::collections::HashMap<i64, Vec<&Touched>> = std::collections::HashMap::new();
     for t in &touched {
         by_series.entry(t.series_id.unwrap_or(0)).or_default().push(t);
@@ -456,7 +483,19 @@ mod tests {
             overview: String::new(),
             monitored: true,
             status: blofish_model::EpisodeStatus::Downloaded,
-            file: Some(blofish_model::MediaFile { path: String::new(), size: 0, quality: blofish_model::Quality { id: String::new(), name: String::new(), resolution: 0, source: String::new(), rank: 0, kind: blofish_model::QualityKind::Video }, imported_at: String::new() }),
+            file: Some(blofish_model::MediaFile {
+                path: String::new(),
+                size: 0,
+                quality: blofish_model::Quality {
+                    id: String::new(),
+                    name: String::new(),
+                    resolution: 0,
+                    source: String::new(),
+                    rank: 0,
+                    kind: blofish_model::QualityKind::Video,
+                },
+                imported_at: String::new(),
+            }),
             still_url: None,
         }
     }
@@ -474,7 +513,10 @@ mod tests {
         }))
         .unwrap();
         let mut d = d;
-        d.seasons = vec![blofish_model::SeasonGroup { season: 1, monitored: true, episodes: vec![ep(11, 1, 1), ep(12, 1, 2), ep(13, 1, 3)] }, blofish_model::SeasonGroup { season: 2, monitored: true, episodes: vec![ep(21, 2, 1)] }];
+        d.seasons = vec![
+            blofish_model::SeasonGroup { season: 1, monitored: true, episodes: vec![ep(11, 1, 1), ep(12, 1, 2), ep(13, 1, 3)] },
+            blofish_model::SeasonGroup { season: 2, monitored: true, episodes: vec![ep(21, 2, 1)] },
+        ];
         let a = touched(11, true, 0.0, "1");
         let b = touched(12, true, 0.0, "2");
         assert_eq!(next_episode(&d, &[&a, &b]).map(|e| e.id), Some(13));

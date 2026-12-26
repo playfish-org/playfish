@@ -7,12 +7,12 @@
 //! Playfish's HTTP API, for its web app. Base path /api; JSON; errors are `{ "error": string }`.
 
 use crate::db;
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::state::{AppState, DEFAULT_BLOFISH_URL};
 use crate::stream;
 use axum::extract::{FromRequestParts, Path, Query, Request, State};
 use axum::http::request::Parts;
-use axum::http::{header, StatusCode};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -157,7 +157,9 @@ async fn user_for(state: &AppState, token: &str) -> AppResult<Option<User>> {
     };
     Ok(Some(match (r.profile_id, r.profile_name) {
         (Some(id), Some(name)) if id == r.user_id => User { username: name, color: r.color.unwrap_or(main.color.clone()), picked: true, ..main },
-        (Some(id), Some(name)) => User { user_id: id, username: name, role: "user".into(), main: false, color: r.color.unwrap_or(main.color.clone()), picked: true, ..main },
+        (Some(id), Some(name)) => {
+            User { user_id: id, username: name, role: "user".into(), main: false, color: r.color.unwrap_or(main.color.clone()), picked: true, ..main }
+        }
         // Not picked yet, or the profile was deleted.
         _ => main,
     }))
@@ -176,12 +178,7 @@ async fn session_cookie(state: &AppState, u: &BlofishUser) -> AppResult<Cookie<'
         .bind(db::from_now(chrono::Duration::days(SESSION_DAYS)))
         .execute(&state.db)
         .await?;
-    Ok(Cookie::build((COOKIE, token))
-        .path("/")
-        .http_only(true)
-        .same_site(SameSite::Lax)
-        .max_age(cookie::time::Duration::days(SESSION_DAYS))
-        .build())
+    Ok(Cookie::build((COOKIE, token)).path("/").http_only(true).same_site(SameSite::Lax).max_age(cookie::time::Duration::days(SESSION_DAYS)).build())
 }
 
 #[derive(Serialize)]
@@ -510,7 +507,10 @@ struct Tracks {
 }
 
 fn lang_label(code: Option<&str>) -> String {
-    code.and_then(crate::subtitles::language_name).map(String::from).or_else(|| code.filter(|c| *c != "und").map(str::to_uppercase)).unwrap_or_else(|| "Unknown".into())
+    code.and_then(crate::subtitles::language_name)
+        .map(String::from)
+        .or_else(|| code.filter(|c| *c != "und").map(str::to_uppercase))
+        .unwrap_or_else(|| "Unknown".into())
 }
 
 /// The sound tracks and subtitles of a movie or an episode.
@@ -548,7 +548,10 @@ async fn tracks(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((ki
             } else if t.forced {
                 label.push_str(" (forced)");
             }
-            let sdh = t.title.as_deref().is_some_and(|x| { let l = x.to_lowercase(); l.contains("sdh") || l.contains("hearing") });
+            let sdh = t.title.as_deref().is_some_and(|x| {
+                let l = x.to_lowercase();
+                l.contains("sdh") || l.contains("hearing")
+            });
             SubtitleTrack {
                 id: format!("e{}", t.index),
                 label,
@@ -561,7 +564,12 @@ async fn tracks(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((ki
             }
         })
         .collect();
-    let side = tokio::task::spawn_blocking({ let p = path.clone(); move || crate::subtitles::sidecars(&p) }).await.map_err(|e| AppError::Internal(e.into()))?;
+    let side = tokio::task::spawn_blocking({
+        let p = path.clone();
+        move || crate::subtitles::sidecars(&p)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.into()))?;
     for (n, f) in side.iter().enumerate() {
         let mut label = lang_label(f.language.as_deref());
         if f.forced {
@@ -655,7 +663,16 @@ async fn playback(
     };
     if plan.direct {
         s.playing.start(stream("direct", &plan.summary, None));
-        return Ok(Json(PlaybackInfo { mode: "direct", url: direct_url, session: None, start, duration: probe.duration, summary: plan.summary, video: plan.video, audio: plan.audio }));
+        return Ok(Json(PlaybackInfo {
+            mode: "direct",
+            url: direct_url,
+            session: None,
+            start,
+            duration: probe.duration,
+            summary: plan.summary,
+            video: plan.video,
+            audio: plan.audio,
+        }));
     }
     let converts = plan.video == crate::transcode::Video::Convert;
     if converts && tc.max_conversions > 0 && s.transcodes.converting(Some((u.user_id, &format!("{kind}:{id}")))) >= tc.max_conversions as usize {
@@ -671,7 +688,11 @@ async fn playback(
         Some(a) => format!("{} (on the {})", plan.summary, a.kind.label()),
         None => plan.summary,
     };
-    s.playing.start(stream(if converts || plan.audio == crate::transcode::Audio::Convert { "convert" } else { "repackage" }, &summary, Some(session.id.clone())));
+    s.playing.start(stream(
+        if converts || plan.audio == crate::transcode::Audio::Convert { "convert" } else { "repackage" },
+        &summary,
+        Some(session.id.clone()),
+    ));
     Ok(Json(PlaybackInfo {
         mode: "hls",
         url: format!("/api/hls/{}/index.m3u8", session.id),
@@ -779,7 +800,8 @@ async fn markers(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((k
         let state = s.clone();
         tokio::spawn(async move {
             let Ok(detail) = client.series_detail(e.series_id).await else { return };
-            let mut list: Vec<&blofish_model::Episode> = detail.seasons.iter().filter(|g| g.season == e.season).flat_map(|g| &g.episodes).filter(|x| x.file.is_some()).collect();
+            let mut list: Vec<&blofish_model::Episode> =
+                detail.seasons.iter().filter(|g| g.season == e.season).flat_map(|g| &g.episodes).filter(|x| x.file.is_some()).collect();
             list.sort_by_key(|x| x.episode);
             let mut episodes = vec![];
             for x in list {
@@ -811,7 +833,9 @@ struct BlofishTrailer {
 /// A movie's trailer file: "<movie>-trailer.mkv", "trailer.mp4", or a video in a Trailers folder.
 fn local_trailer(movie: &std::path::Path) -> Option<std::path::PathBuf> {
     let dir = movie.parent()?;
-    let video = |p: &std::path::Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mkv" | "mp4" | "m4v" | "mov" | "webm" | "avi"));
+    let video = |p: &std::path::Path| {
+        p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mkv" | "mp4" | "m4v" | "mov" | "webm" | "avi"))
+    };
     let files = |d: &std::path::Path| -> Vec<std::path::PathBuf> {
         let mut v: Vec<_> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && video(p)).collect();
         v.sort();
@@ -822,7 +846,13 @@ fn local_trailer(movie: &std::path::Path) -> Option<std::path::PathBuf> {
         stem == "trailer" || stem.ends_with("-trailer") || stem.ends_with(".trailer")
     });
     named.or_else(|| {
-        std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.is_dir() && p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("trailers"))).and_then(|d| files(&d).into_iter().next())
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.is_dir() && p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("trailers")))
+            .and_then(|d| files(&d).into_iter().next())
     })
 }
 
@@ -1027,7 +1057,12 @@ struct Saved {
     stopped: Option<String>,
 }
 
-async fn save_progress(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>, Json(b): Json<SaveProgress>) -> AppResult<Json<Saved>> {
+async fn save_progress(
+    State(s): State<AppState>,
+    CurrentUser(u): CurrentUser,
+    Path((kind, id)): Path<(String, i64)>,
+    Json(b): Json<SaveProgress>,
+) -> AppResult<Json<Saved>> {
     if !KINDS.contains(&kind.as_str()) {
         return Err(AppError::NotFound);
     }
@@ -1055,7 +1090,11 @@ async fn save_progress(State(s): State<AppState>, CurrentUser(u): CurrentUser, P
     .bind(db::now())
     .execute(&s.db)
     .await?;
-    let stopped = if kind == "track" { None } else { s.playing.report(u.user_id, &u.username, &kind, id, b.position, b.duration, b.paused, &b.title, &b.subtitle, b.poster_url.as_deref()) };
+    let stopped = if kind == "track" {
+        None
+    } else {
+        s.playing.report(u.user_id, &u.username, &kind, id, b.position, b.duration, b.paused, &b.title, &b.subtitle, b.poster_url.as_deref())
+    };
     Ok(Json(Saved { stopped }))
 }
 

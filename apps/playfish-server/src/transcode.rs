@@ -14,7 +14,7 @@
 //! session nobody has asked anything of for a minute is stopped and its folder removed.
 
 use crate::hwaccel::{self, Accel};
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -444,13 +444,26 @@ pub fn plan(p: &Probe, path: &Path, caps: &Caps, choice: &Choice) -> Plan {
         if let (Audio::Convert, Some(a)) = (audio_mode, audio) {
             parts.push(format!("sound {} {} → AAC stereo", codec_name(&a.codec), channels(a.channels)));
         }
-        let mut s = if parts.is_empty() { format!("Repackaging the {} file for your browser", ext.to_uppercase()) } else { format!("Converting {}", parts.join(", ")) };
+        let mut s =
+            if parts.is_empty() { format!("Repackaging the {} file for your browser", ext.to_uppercase()) } else { format!("Converting {}", parts.join(", ")) };
         if burn.is_some() {
             s.push_str(", with the subtitles drawn in");
         }
         s
     };
-    Plan { direct, video, audio: audio_mode, audio_index: audio.map(|a| a.index), burn, text_sub, max_width, max_kbps, preset: "veryfast".into(), crf: 21, summary }
+    Plan {
+        direct,
+        video,
+        audio: audio_mode,
+        audio_index: audio.map(|a| a.index),
+        burn,
+        text_sub,
+        max_width,
+        max_kbps,
+        preset: "veryfast".into(),
+        crf: 21,
+        summary,
+    }
 }
 
 /// "1080", "720", "480" for a width.
@@ -505,7 +518,10 @@ pub fn ffmpeg_args(input: &Path, probe: &Probe, plan: &Plan, start: f64, dir: &P
                     let video = if size.is_empty() { fit } else { format!("{size},{fit}") };
                     a.extend([
                         s("-filter_complex"),
-                        format!("[0:{}]{video},pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[v];[0:{sub}]scale={w}:{h}[s];[v][s]overlay=eof_action=pass,{tail}[out]", v.index),
+                        format!(
+                            "[0:{}]{video},pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[v];[0:{sub}]scale={w}:{h}[s];[v][s]overlay=eof_action=pass,{tail}[out]",
+                            v.index
+                        ),
                         s("-map"),
                         s("[out]"),
                     ]);
@@ -569,7 +585,17 @@ pub fn ffmpeg_args(input: &Path, probe: &Probe, plan: &Plan, start: f64, dir: &P
     ]);
     // Text subtitles: a second output, written as ffmpeg reads along.
     if let Some(i) = plan.text_sub {
-        a.extend([s("-map"), format!("0:{i}"), s("-c:s"), s("webvtt"), s("-flush_packets"), s("1"), s("-f"), s("webvtt"), dir.join("subs.vtt").display().to_string()]);
+        a.extend([
+            s("-map"),
+            format!("0:{i}"),
+            s("-c:s"),
+            s("webvtt"),
+            s("-flush_packets"),
+            s("1"),
+            s("-f"),
+            s("webvtt"),
+            dir.join("subs.vtt").display().to_string(),
+        ]);
     }
     a
 }
@@ -619,9 +645,7 @@ impl Session {
 
     /// The number of segments written so far.
     fn ready(&self) -> i64 {
-        std::fs::read_dir(&self.dir)
-            .map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".m4s")).count() as i64)
-            .unwrap_or(0)
+        std::fs::read_dir(&self.dir).map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".m4s")).count() as i64).unwrap_or(0)
     }
 
     /// ffmpeg's exit, if it has exited.
@@ -693,7 +717,16 @@ impl Sessions {
 
     /// Starts converting `input` from `start` (video on `accel` when there is one); any
     /// session of this person for the same item (an earlier seek) is stopped.
-    pub async fn start(&self, user_id: i64, item: String, input: &Path, probe: &Probe, plan: &Plan, start: f64, accel: Option<&Accel>) -> anyhow::Result<Arc<Session>> {
+    pub async fn start(
+        &self,
+        user_id: i64,
+        item: String,
+        input: &Path,
+        probe: &Probe,
+        plan: &Plan,
+        start: f64,
+        accel: Option<&Accel>,
+    ) -> anyhow::Result<Arc<Session>> {
         let old: Vec<Arc<Session>> = {
             let mut map = self.map.lock().unwrap();
             let ids: Vec<String> = map.values().filter(|s| s.user_id == user_id && s.item == item).map(|s| s.id.clone()).collect();
@@ -857,8 +890,11 @@ mod tests {
 
     #[test]
     fn reads_chapters() {
-        let p = parse_probe(br#"{"format":{"format_name":"matroska","duration":"100"},"streams":[],"chapters":[
-            {"start_time":"0.000","end_time":"40.5","tags":{"title":"Opening"}},{"start_time":"40.5","end_time":"100","tags":{}}]}"#).unwrap();
+        let p = parse_probe(
+            br#"{"format":{"format_name":"matroska","duration":"100"},"streams":[],"chapters":[
+            {"start_time":"0.000","end_time":"40.5","tags":{"title":"Opening"}},{"start_time":"40.5","end_time":"100","tags":{}}]}"#,
+        )
+        .unwrap();
         assert_eq!(p.chapters.len(), 2);
         assert_eq!((p.chapters[0].title.as_str(), p.chapters[1].start), ("Opening", 40.5));
         assert_eq!(p.chapters[1].title, "Chapter 2");
@@ -901,9 +937,11 @@ mod tests {
 
     #[test]
     fn plain_mp4_plays_as_it_is() {
-        let p = parse_probe(br#"{"format":{"format_name":"mov,mp4","duration":"60"},"streams":[
+        let p = parse_probe(
+            br#"{"format":{"format_name":"mov,mp4","duration":"60"},"streams":[
             {"index":0,"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p","width":1920,"height":1080},
-            {"index":1,"codec_type":"audio","codec_name":"aac","channels":2}]}"#)
+            {"index":1,"codec_type":"audio","codec_name":"aac","channels":2}]}"#,
+        )
         .unwrap();
         assert!(plan(&p, Path::new("/m/x.mp4"), &chrome(), &Choice::default()).direct);
         // The same streams in MKV: repackaged, nothing converted.
@@ -913,10 +951,12 @@ mod tests {
 
     #[test]
     fn ten_bit_h264_and_dts_are_converted() {
-        let p = parse_probe(br#"{"format":{"format_name":"matroska","duration":"60"},"streams":[
+        let p = parse_probe(
+            br#"{"format":{"format_name":"matroska","duration":"60"},"streams":[
             {"index":0,"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p10le","width":1280,"height":720},
             {"index":1,"codec_type":"audio","codec_name":"aac","channels":2},
-            {"index":2,"codec_type":"audio","codec_name":"dts","channels":6,"disposition":{"default":1}}]}"#)
+            {"index":2,"codec_type":"audio","codec_name":"dts","channels":6,"disposition":{"default":1}}]}"#,
+        )
         .unwrap();
         let plan = plan(&p, Path::new("/m/x.mkv"), &chrome(), &Choice::default());
         assert_eq!((plan.video, plan.audio, plan.audio_index), (Video::Convert, Audio::Convert, Some(2)), "the default sound, not the first");
@@ -936,7 +976,9 @@ mod tests {
         assert!(s.contains("-forced-idr 1") && s.contains("-force_key_frames"));
         let va = Accel { kind: hwaccel::Kind::Vaapi, device: Some("/dev/dri/renderD128".into()) };
         let s = ffmpeg_args(Path::new("/m/Bourne.mkv"), &p, &plan, 0.0, Path::new("/t"), Some(&va)).join(" ");
-        assert!(s.starts_with("-hide_banner -loglevel error -nostdin -y -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -hwaccel vaapi -hwaccel_device va -i"));
+        assert!(s.starts_with(
+            "-hide_banner -loglevel error -nostdin -y -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -hwaccel vaapi -hwaccel_device va -i"
+        ));
         assert!(s.contains(",format=nv12,hwupload -c:v h264_vaapi"));
         // Repackaging never touches the GPU.
         let safari = Caps { h264: true, hevc: true, ac3: true, ..Default::default() };
@@ -945,12 +987,14 @@ mod tests {
     }
 
     fn two_tracks() -> Probe {
-        parse_probe(br#"{"format":{"format_name":"mov,mp4","duration":"60","bit_rate":"30000000"},"streams":[
+        parse_probe(
+            br#"{"format":{"format_name":"mov,mp4","duration":"60","bit_rate":"30000000"},"streams":[
             {"index":0,"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p","width":1920,"height":800},
             {"index":1,"codec_type":"audio","codec_name":"aac","channels":2,"tags":{"language":"eng"},"disposition":{"default":1}},
             {"index":2,"codec_type":"audio","codec_name":"aac","channels":2,"tags":{"language":"fre"}},
             {"index":3,"codec_type":"subtitle","codec_name":"subrip","tags":{"language":"eng"}},
-            {"index":4,"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle","tags":{"language":"eng","title":"Forced"}}]}"#)
+            {"index":4,"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle","tags":{"language":"eng","title":"Forced"}}]}"#,
+        )
         .unwrap()
     }
 

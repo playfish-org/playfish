@@ -18,9 +18,9 @@ mod error;
 mod fingerprint;
 mod hwaccel;
 mod library;
+mod lists;
 mod playing;
 mod profiles;
-mod lists;
 mod state;
 mod static_files;
 mod stream;
@@ -41,9 +41,7 @@ pub const USER_AGENT: &str = concat!("playfish/", env!("CARGO_PKG_VERSION"), " (
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,tower_http=warn")))
-        .init();
+    tracing_subscriber::fmt().with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,tower_http=warn"))).init();
     let config_dir = PathBuf::from(env("CONFIG").unwrap_or_else(|| "/config".into()));
     let bind = env("BIND").unwrap_or_else(|| "0.0.0.0:7980".into());
 
@@ -86,6 +84,8 @@ fn compression() -> tower_http::compression::CompressionLayer<impl tower_http::c
             .and(NotForContentType::const_new("audio/"))
             .and(NotForContentType::const_new("application/octet-stream"))
             // (A library file, whatever its type: served for seeking, in ranges.)
-            .and(|_: axum::http::StatusCode, _: axum::http::Version, h: &axum::http::HeaderMap, _: &axum::http::Extensions| !h.contains_key(axum::http::header::ACCEPT_RANGES)),
+            .and(|_: axum::http::StatusCode, _: axum::http::Version, h: &axum::http::HeaderMap, _: &axum::http::Extensions| {
+                !h.contains_key(axum::http::header::ACCEPT_RANGES)
+            }),
     )
 }
