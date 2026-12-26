@@ -10,7 +10,8 @@ export default defineConfig({
     port: 5174,
     // The shared styles and components are in ../src.
     fs: { allow: [".."] },
-    proxy: { "/api": { target: process.env.PLAYFISH_API ?? "http://localhost:7980", changeOrigin: true } },
+    // (Only /api/…: a plain "/api" prefix would also catch the app's own module /api.ts.)
+    proxy: { "^/api/": { target: process.env.PLAYFISH_API ?? "http://localhost:7980", changeOrigin: true } },
   },
   build: { outDir: "../dist-playfish", emptyOutDir: true },
 });

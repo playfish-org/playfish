@@ -4,6 +4,7 @@ import { ErrorState, Loading, PageHeader, Toggle } from "../src/components/ui";
 import { errorMessage } from "../src/lib/format";
 import { api, QUALITIES, type Prefs, type SubtitleMode } from "./api";
 import { androidTvApp, bridge, setTvMode, tvMode } from "./tv";
+import { motionOn, setMotion } from "./motion";
 
 /** Languages to choose from (ISO 639-2 codes, as Playfish reads them from files). */
 const LANGUAGES: [string, string][] = [
@@ -25,6 +26,7 @@ export default function PreferencesPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["prefs"], queryFn: api.prefs });
   const [error, setError] = useState<string | null>(null);
+  const [motion, setMotionState] = useState(motionOn);
   const [saved, setSaved] = useState(false);
   if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorState error={q.error} retry={() => void q.refetch()} />;
@@ -104,7 +106,8 @@ export default function PreferencesPage() {
       </section>
       <section className="panel">
         <h3>This device</h3>
-        <Toggle checked={tvMode()} onChange={(on) => setTvMode(on)} label="TV layout: bigger, and driven with a remote's arrow keys (on by itself on TVs)" />
+        <Toggle checked={tvMode()} onChange={(on) => setTvMode(on)} label="TV layout: bigger, for watching from across the room" />
+        <Toggle checked={motion} onChange={(on) => (setMotion(on), setMotionState(on))} label="Animations: things glide and fade as you move around (turn off if the TV feels slow)" />
         {androidTvApp() && (
           <button className="btn" onClick={() => bridge()?.changeServer()}>
             Change Playfish's address…

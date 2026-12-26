@@ -1,14 +1,94 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import Shelf from "../src/components/Shelf";
 import { Button, EmptyState, Loading, Modal, Poster, Toggle } from "../src/components/ui";
 import { episodeCode } from "../src/lib/format";
-import { api, type HomeShelf, type Prefs, type Progress, type ShelfId } from "./api";
+import { img } from "../src/lib/images";
+import { glide } from "./motion";
+import type { Artist, Movie, Series } from "../src/api/types";
+import { api, type HomeShelf, type NextUp, type Prefs, type Progress, type ShelfId } from "./api";
 import { ArtistCard, MovieCard, ProgressBar, SeriesCard, useProgress, progressOf, watchedEpisodes } from "./shared";
 import { Popover, useRatings, useRefreshState, useWatchlist } from "./actions";
 
-function ContinueCard({ p }: { p: Progress }) {
+/** The TV layout (Home then has a banner, and wide cards for carrying on). */
+const tvLayout = () => document.documentElement.classList.contains("tv");
+
+/** What Home's TV banner shows for a card. */
+interface Feature {
+  title: string;
+  backdrop: string | null;
+  facts: string[];
+  line?: string;
+  overview: string;
+}
+
+const movieFeature = (m: Movie): Feature => ({ title: m.title, backdrop: m.backdrop_url, facts: [m.year ? String(m.year) : "", m.certification ?? "", m.genres.slice(0, 3).join(", ")], overview: m.overview });
+const seriesFeature = (s: Series): Feature => ({
+  title: s.title,
+  backdrop: s.backdrop_url,
+  facts: [s.year ? String(s.year) : "", s.certification ?? "", `${s.episode_file_count} episode${s.episode_file_count === 1 ? "" : "s"}`, s.genres.slice(0, 3).join(", ")],
+  overview: s.overview,
+});
+const artistFeature = (a: Artist): Feature => ({ title: a.name, backdrop: a.backdrop_url ?? a.image_url, facts: [`${a.album_file_count} album${a.album_file_count === 1 ? "" : "s"}`, a.genres.slice(0, 3).join(", ")], overview: a.overview });
+const minutesLeft = (p: Progress) => `${Math.max(1, Math.round((p.duration - p.position) / 60))} min left`;
+
+/** A backdrop that has loaded fades in, and the one before it out (it'd show through the new
+ * one's faded edges otherwise). One that couldn't be loaded isn't shown, and the one before it
+ * still fades out: the banner is then without a picture, not showing the last card's. */
+function crossfade(art: HTMLImageElement, loaded: boolean) {
+  art.classList.toggle("in", loaded);
+  art.classList.toggle("failed", !loaded);
+  for (let p = art.previousElementSibling; p; p = p.previousElementSibling) if (p.classList.contains("pf-banner-art")) p.classList.remove("in");
+}
+
+/**
+ * The banner at the top of Home on a TV: the focused card's backdrop, title and summary. A new
+ * backdrop fades in over the last one once it has loaded (so there's never a gap).
+ */
+function Banner({ f }: { f: Feature | undefined }) {
+  const src = img(f?.backdrop, 1280);
+  // The last backdrop and the new one (React's "adjusting state while rendering"). Each showing
+  // is a new picture (`n`), even of a backdrop it has just shown: one kept from before has loaded
+  // already, so it wouldn't say so again and fade back in (the last card's would stay up).
+  const [layers, setLayers] = useState<{ src: string; n: number }[]>([]);
+  const top = layers[layers.length - 1];
+  if ((src ?? undefined) !== top?.src) setLayers(src ? [...layers.slice(-1), { src, n: (top?.n ?? 0) + 1 }] : []);
+  if (!f) return null;
+  const facts = f.facts.filter(Boolean);
+  return (
+    <div className="pf-banner" aria-hidden>
+      {layers.map((l) => (
+        <img key={l.n} className="pf-banner-art" src={l.src} alt="" decoding="async" onLoad={(e) => crossfade(e.currentTarget, true)} onError={(e) => crossfade(e.currentTarget, false)} />
+      ))}
+      <div className="pf-banner-info" key={f.title}>
+        <h1>{f.title}</h1>
+        {facts.length > 0 && <div className="pf-banner-facts">{facts.join("  ·  ")}</div>}
+        {f.line && <div className="pf-banner-line">{f.line}</div>}
+        {f.overview && <p>{f.overview}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** A wide card (the backdrop, with the title on it), for Continue watching and Next up on a TV. */
+function WideCard({ to, art, title, sub, p, feature }: { to: string; art: string | null; title: string; sub: string; p?: Progress; feature: string }) {
+  const src = img(art, 640);
+  return (
+    <Link to={to} className="media-card pf-wide" data-feature={feature}>
+      <div className="media-card-poster pf-wide-art">
+        {src ? <img src={src} alt={title} loading="lazy" decoding="async" onLoad={(e) => e.currentTarget.classList.add("loaded")} /> : <div className="poster-empty" />}
+        <div className="pf-wide-text">
+          <strong>{title}</strong>
+          <span>{sub}</span>
+        </div>
+        <ProgressBar p={p} />
+      </div>
+    </Link>
+  );
+}
+
+function ContinueCard({ p, art, feature }: { p: Progress; art?: string | null; feature?: string }) {
   const to = p.kind === "episode" ? `/play/episode/${p.item_id}?series=${p.series_id ?? ""}` : `/play/${p.kind}/${p.item_id}`;
   const refresh = useRefreshState();
   return (
@@ -39,6 +119,9 @@ function ContinueCard({ p }: { p: Progress }) {
           </>
         )}
       </Popover>
+    {feature ? (
+      <WideCard to={to} art={art ?? p.poster_url} title={p.title} sub={[p.subtitle, minutesLeft(p)].filter(Boolean).join(" · ")} p={p} feature={feature} />
+    ) : (
     <Link to={to} className="media-card">
       <div className="media-card-poster">
         <Poster url={p.poster_url} title={p.title} kind={p.kind === "episode" ? "tv" : "movie"} />
@@ -50,10 +133,11 @@ function ContinueCard({ p }: { p: Progress }) {
           {p.title}
         </div>
         <div className="media-card-sub">
-          <span className="muted small">{p.subtitle || `${Math.round(((p.duration - p.position) / 60))} min left`}</span>
+          <span className="muted small">{p.subtitle || minutesLeft(p)}</span>
         </div>
       </div>
     </Link>
+    )}
     </div>
   );
 }
@@ -100,6 +184,10 @@ export default function Home() {
   const nextUp = useQuery({ queryKey: ["progress", "next-up"], queryFn: api.nextUp, enabled: shown("next_up") });
   const playlists = useQuery({ queryKey: ["playlists"], queryFn: api.playlists, enabled: shown("playlists") });
   const [customising, setCustomising] = useState(false);
+  const [focused, setFocused] = useState<string | null>(null);
+  // (The banner follows a moment later: holding an arrow down doesn't flash every backdrop.)
+  const bannerTimer = useRef(0);
+  const tv = tvLayout();
   const seen = watchedEpisodes(progress);
   // A fresh pick each visit, steady while on the page.
   const [seed] = useState(() => Math.floor(Math.random() * 2 ** 31));
@@ -119,23 +207,60 @@ export default function Home() {
   const unwatched = (movies.data ?? []).filter((m) => m.file && !progressOf(progress, "movie", m.id));
   const pick = unwatched.length ? [...unwatched].sort((a, b) => shuffle(a.id, seed) - shuffle(b.id, seed)).slice(0, 12) : [];
   const rated = [
-    ...(movies.data ?? []).filter((m) => (ratings.get(`movie:${m.id}`) ?? 0) >= 7).map((m) => ({ r: ratings.get(`movie:${m.id}`)!, el: <MovieCard key={`m${m.id}`} m={m} p={progressOf(progress, "movie", m.id)} /> })),
-    ...(series.data ?? []).filter((x) => (ratings.get(`series:${x.id}`) ?? 0) >= 7).map((x) => ({ r: ratings.get(`series:${x.id}`)!, el: <SeriesCard key={`s${x.id}`} s={x} watched={seen.get(x.id)} /> })),
+    ...(movies.data ?? []).filter((m) => (ratings.get(`movie:${m.id}`) ?? 0) >= 7).map((m) => ({ r: ratings.get(`movie:${m.id}`)!, m, x: undefined })),
+    ...(series.data ?? []).filter((x) => (ratings.get(`series:${x.id}`) ?? 0) >= 7).map((x) => ({ r: ratings.get(`series:${x.id}`)!, m: undefined, x })),
   ].sort((a, b) => b.r - a.r);
   if (!newMovies.length && !newSeries.length && !newArtists.length)
     return <div className="page"><EmptyState title="Nothing to play yet" hint="Movies, series and music show up here once Blofish has them on disk." /></div>;
+
+  // On a TV, each card says what the banner shows for it: "<shelf>:<kind>:<id>" → its feature.
+  const features = new Map<string, Feature>();
+  const feature = (key: string, f: () => Feature | undefined): string | undefined => {
+    if (!tv) return undefined;
+    const got = f();
+    if (got) features.set(key, got);
+    return got ? key : undefined;
+  };
+  const movieById = (id: number | null) => movies.data?.find((m) => m.id === id);
+  const seriesById = (id: number | null) => series.data?.find((x) => x.id === id);
+  const progressFeature = (p: Progress): Feature | undefined => {
+    const base = p.kind === "episode" ? seriesById(p.series_id) : p.kind === "movie" ? movieById(p.item_id) : undefined;
+    const f = base ? ("episode_file_count" in base ? seriesFeature(base) : movieFeature(base)) : { title: p.title, backdrop: null, facts: [], overview: "" };
+    // (A film's subtitle is its year, which the banner already shows.)
+    return { ...f, line: [p.kind === "episode" ? p.subtitle : "", minutesLeft(p)].filter(Boolean).join("  ·  ") };
+  };
+  const nextUpFeature = (n: NextUp): Feature => {
+    const x = seriesById(n.series_id);
+    const f = x ? seriesFeature(x) : { title: n.series_title, backdrop: null, facts: [], overview: "" };
+    return { ...f, line: `${episodeCode(n.episode.season, n.episode.episode)} · ${n.episode.title}`, overview: n.episode.overview || f.overview };
+  };
 
   const shelves: Record<ShelfId, ReactNode> = {
     continue: !!cont.data?.length && (
       <Shelf title="Continue watching">
         {cont.data.map((p) => (
-          <ContinueCard key={`${p.kind}:${p.item_id}`} p={p} />
+          <ContinueCard
+            key={`${p.kind}:${p.item_id}`}
+            p={p}
+            art={(p.kind === "episode" ? seriesById(p.series_id)?.backdrop_url : movieById(p.item_id)?.backdrop_url) ?? null}
+            feature={feature(`continue:${p.kind}:${p.item_id}`, () => progressFeature(p))}
+          />
         ))}
       </Shelf>
     ),
     next_up: !!nextUp.data?.length && (
       <Shelf title="Next up">
-        {nextUp.data.map((n) => (
+        {nextUp.data.map((n) =>
+          tv ? (
+            <WideCard
+              key={n.series_id}
+              to={`/play/episode/${n.episode.id}?series=${n.series_id}`}
+              art={seriesById(n.series_id)?.backdrop_url ?? n.poster_url}
+              title={n.series_title}
+              sub={`${episodeCode(n.episode.season, n.episode.episode)} · ${n.episode.title}`}
+              feature={feature(`next:${n.series_id}`, () => nextUpFeature(n))!}
+            />
+          ) : (
           <Link key={n.series_id} to={`/play/episode/${n.episode.id}?series=${n.series_id}`} className="media-card">
             <div className="media-card-poster">
               <Poster url={n.poster_url} title={n.series_title} kind="tv" />
@@ -154,7 +279,8 @@ export default function Home() {
               </div>
             </div>
           </Link>
-        ))}
+          ),
+        )}
       </Shelf>
     ),
     watchlist: watchlist.list.length > 0 && (
@@ -162,39 +288,49 @@ export default function Home() {
         {watchlist.list.map((w) => {
           if (w.kind === "movie") {
             const m = movies.data?.find((x) => x.id === w.item_id);
-            return m && <MovieCard key={`m${m.id}`} m={m} p={progressOf(progress, "movie", m.id)} />;
+            return m && <MovieCard key={`m${m.id}`} m={m} p={progressOf(progress, "movie", m.id)} feature={feature(`watchlist:m${m.id}`, () => movieFeature(m))} />;
           }
           const x = series.data?.find((y) => y.id === w.item_id);
-          return x && <SeriesCard key={`s${x.id}`} s={x} watched={seen.get(x.id)} />;
+          return x && <SeriesCard key={`s${x.id}`} s={x} watched={seen.get(x.id)} feature={feature(`watchlist:s${x.id}`, () => seriesFeature(x))} />;
         })}
       </Shelf>
     ),
     recent_movies: !!newMovies.length && (
       <Shelf title="Recently added movies">
         {newMovies.map((m) => (
-          <MovieCard key={m.id} m={m} p={progressOf(progress, "movie", m.id)} />
+          <MovieCard key={m.id} m={m} p={progressOf(progress, "movie", m.id)} feature={feature(`recent:m${m.id}`, () => movieFeature(m))} />
         ))}
       </Shelf>
     ),
     recent_series: !!newSeries.length && (
       <Shelf title="Recently added series">
         {newSeries.map((x) => (
-          <SeriesCard key={x.id} s={x} watched={seen.get(x.id)} />
+          <SeriesCard key={x.id} s={x} watched={seen.get(x.id)} feature={feature(`recent:s${x.id}`, () => seriesFeature(x))} />
         ))}
       </Shelf>
     ),
     recent_music: !!newArtists.length && (
       <Shelf title="Recently added music">
         {newArtists.map((a) => (
-          <ArtistCard key={a.id} a={a} />
+          <ArtistCard key={a.id} a={a} feature={feature(`recent:a${a.id}`, () => artistFeature(a))} />
         ))}
       </Shelf>
     ),
-    top_rated: rated.length > 0 && <Shelf title="Top rated by you">{rated.map((x) => x.el)}</Shelf>,
+    top_rated: rated.length > 0 && (
+      <Shelf title="Top rated by you">
+        {rated.map(({ m, x }) =>
+          m ? (
+            <MovieCard key={`m${m.id}`} m={m} p={progressOf(progress, "movie", m.id)} feature={feature(`top:m${m.id}`, () => movieFeature(m))} />
+          ) : (
+            x && <SeriesCard key={`s${x.id}`} s={x} watched={seen.get(x.id)} feature={feature(`top:s${x.id}`, () => seriesFeature(x))} />
+          ),
+        )}
+      </Shelf>
+    ),
     playlists: !!playlists.data?.length && (
       <Shelf title={<Link to="/playlists">Your playlists</Link>}>
         {playlists.data.map((p) => (
-          <Link key={p.id} to={`/playlist/${p.id}`} className="media-card">
+          <Link key={p.id} to={`/playlist/${p.id}`} className="media-card" data-feature={feature(`playlist:${p.id}`, () => ({ title: p.name, backdrop: null, facts: [`${p.items} item${p.items === 1 ? "" : "s"}`], overview: "" }))}>
             <div className="media-card-poster">
               <Poster url={p.posters[0] ?? null} title={p.name} className="poster-square" />
             </div>
@@ -213,21 +349,50 @@ export default function Home() {
     unseen: !!pick.length && (
       <Shelf title="Haven't seen these yet">
         {pick.map((m) => (
-          <MovieCard key={m.id} m={m} />
+          <MovieCard key={m.id} m={m} feature={feature(`unseen:m${m.id}`, () => movieFeature(m))} />
         ))}
       </Shelf>
     ),
   };
+  const rows = order.filter((x) => x.shown).map((x) => <Fragment key={x.id}>{shelves[x.id]}</Fragment>);
+  const customise = (
+    <div className="pf-home-head">
+      <button className="btn btn-sm" onClick={() => setCustomising(true)}>
+        Customise Home
+      </button>
+    </div>
+  );
+  if (tv) {
+    // The banner follows the focus; the focused row sits just under it.
+    const onFocus = (e: FocusEvent<HTMLDivElement>) => {
+      const el = e.target as HTMLElement;
+      const key = el.closest<HTMLElement>("[data-feature]")?.dataset.feature;
+      if (key) {
+        window.clearTimeout(bannerTimer.current);
+        bannerTimer.current = window.setTimeout(() => setFocused(key), focused ? 160 : 0);
+      }
+      // A row, or whatever else has the focus (Customise Home), sits just under the banner.
+      const row = el.closest(".shelf") ?? el;
+      // (After the remote's own scrolling, which only brings the card into view.)
+      window.requestAnimationFrame(() => {
+        const top = row.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.5;
+        glide(window, "y", Math.max(0, top));
+      });
+    };
+    const shownFeature = (focused && features.get(focused)) || features.values().next().value;
+    return (
+      <div className="page pf-home pf-home-tv" onFocus={onFocus}>
+        <Banner f={shownFeature} />
+        {rows}
+        {customise}
+        {customising && prefs.data && <CustomiseHome prefs={prefs.data} order={order} onClose={() => setCustomising(false)} />}
+      </div>
+    );
+  }
   return (
     <div className="page pf-home">
-      <div className="pf-home-head">
-        <button className="btn btn-sm" onClick={() => setCustomising(true)}>
-          Customise Home
-        </button>
-      </div>
-      {order.filter((x) => x.shown).map((x) => (
-        <Fragment key={x.id}>{shelves[x.id]}</Fragment>
-      ))}
+      {customise}
+      {rows}
       {customising && prefs.data && <CustomiseHome prefs={prefs.data} order={order} onClose={() => setCustomising(false)} />}
     </div>
   );

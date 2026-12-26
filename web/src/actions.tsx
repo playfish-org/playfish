@@ -97,11 +97,23 @@ export function Popover({ label, className, children, title }: { label: React.Re
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    // Escape (and a TV remote's Back) closes it, back to its button.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setOpen(false);
+      box.current?.querySelector<HTMLElement>(":scope > button")?.focus();
+    };
     document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", key);
+    };
   }, [open]);
   return (
-    <span className="pf-pop" ref={box}>
+    // Closes when the focus moves out of it (with a remote's arrows, or Tab).
+    <span className="pf-pop" ref={box} onBlur={(e) => !box.current?.contains(e.relatedTarget as Node | null) && setOpen(false)}>
       <button className={className ?? "btn"} title={title} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {label}
       </button>

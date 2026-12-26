@@ -64,6 +64,11 @@ export default function SeriesPage() {
               ▶ {progressOf(progress, "episode", next.id) ? "Resume" : "Play"} {episodeCode(next.season, next.episode)}
             </Link>
           )}
+          {next && (progressOf(progress, "episode", next.id)?.position ?? 0) >= 30 && (
+            <Link to={`/play/episode/${next.id}?series=${s.id}&from=0`} className="btn">
+              Play from the start
+            </Link>
+          )}
           <TrailerButton kind="series" id={s.id} title={s.title} />
           <WatchedButton watched={watchedAll} items={all.map((e) => mark(s, e))} label={["Mark all watched", "Mark all unwatched"]} />
           <WatchlistButton kind="series" id={s.id} listed={watchlist.has.has(`series:${s.id}`)} />

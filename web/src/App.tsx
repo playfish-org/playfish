@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { NavLink, Navigate, Outlet, Route, Routes } from "react-router";
+import { NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icons } from "../src/components/icons";
 import { Loading } from "../src/components/ui";
@@ -67,6 +67,7 @@ const KIND_ICON: Record<string, ReactNode> = { movie: Icons.movies, tv: Icons.tv
 function Layout({ user }: { user: User }) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
+  const location = useLocation();
   // Asked again every few seconds while empty (Playfish may still be loading the library).
   const libraries = useQuery({ queryKey: ["libraries"], queryFn: api.libraries, refetchInterval: (q) => (q.state.data?.length ? false : 3000) });
   const shown = (libraries.data ?? []).filter((l) => playable(l.kind));
@@ -99,8 +100,12 @@ function Layout({ user }: { user: User }) {
               <span>Home</span>
             </NavLink>
           </div>
-          <div className="nav-section">
+          <div className="nav-section pf-libs">
             <div className="nav-title">Libraries</div>
+            {/* On a TV, while the menu is a strip of icons: one icon for all the libraries. */}
+            <span className="nav-link pf-libs-icon" aria-hidden>
+              {Icons.grid}
+            </span>
             {shown.map((l) => (
               <NavLink key={l.id} to={`/library/${l.slug}`} className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
                 {(Icons as Record<string, ReactNode>)[l.icon] ?? KIND_ICON[l.kind] ?? Icons.movies}
@@ -172,7 +177,10 @@ function Layout({ user }: { user: User }) {
         </div>
       </nav>
       <main className="content">
-        <Outlet />
+        {/* (Keyed by the page: each fades in, with animations on.) */}
+        <div className="pf-page" key={location.pathname}>
+          <Outlet />
+        </div>
       </main>
     </div>
   );

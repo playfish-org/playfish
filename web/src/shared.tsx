@@ -67,9 +67,10 @@ export function WatchedTick({ p }: { p?: Progress }) {
   );
 }
 
-export function MovieCard({ m, p }: { m: Movie; p?: Progress }) {
+/** `feature`: what Home's TV banner shows while this card has the focus (a key into its list). */
+export function MovieCard({ m, p, feature }: { m: Movie; p?: Progress; feature?: string }) {
   return (
-    <Link to={`/movie/${m.id}`} className="media-card">
+    <Link to={`/movie/${m.id}`} className="media-card" data-feature={feature}>
       <div className="media-card-poster">
         <Poster url={m.poster_url} title={m.title} kind="movie" />
         <WatchedTick p={p} />
@@ -88,10 +89,10 @@ export function MovieCard({ m, p }: { m: Movie; p?: Progress }) {
 }
 
 /** A series' poster; `watched`: how many of its episodes someone has watched. */
-export function SeriesCard({ s, watched }: { s: Series; watched?: number }) {
+export function SeriesCard({ s, watched, feature }: { s: Series; watched?: number; feature?: string }) {
   const left = watched === undefined ? 0 : Math.max(0, s.episode_file_count - watched);
   return (
-    <Link to={`/series/${s.id}`} className="media-card">
+    <Link to={`/series/${s.id}`} className="media-card" data-feature={feature}>
       <div className="media-card-poster">
         <Poster url={s.poster_url} title={s.title} kind="tv" />
         {watched !== undefined && watched > 0 && left === 0 ? (
@@ -120,9 +121,9 @@ export function SeriesCard({ s, watched }: { s: Series; watched?: number }) {
   );
 }
 
-export function ArtistCard({ a }: { a: Artist }) {
+export function ArtistCard({ a, feature }: { a: Artist; feature?: string }) {
   return (
-    <Link to={`/artist/${a.id}`} className="media-card">
+    <Link to={`/artist/${a.id}`} className="media-card" data-feature={feature}>
       <div className="media-card-poster">
         <Poster url={a.image_url} title={a.name} kind="music" className="poster-square" />
       </div>

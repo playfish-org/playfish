@@ -137,7 +137,7 @@ function SkipButtons({ time, markers, onSeek, next }: { time: number; markers: M
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const a = document.activeElement;
-    if (showing && document.documentElement.classList.contains("tv") && (!a || a === document.body)) button.current?.focus();
+    if (showing && document.documentElement.classList.contains("remote") && (!a || a === document.body)) button.current?.focus();
   }, [showing]);
   if (showing === "intro" && intro)
     return (
@@ -160,6 +160,9 @@ const nextLink = (n: Next) => `/play/${n.kind}/${n.id}?${n.query}`;
 
 /** What in a choice changes how the file is played (subtitle files beside it don't). */
 const serverKey = (c: Choice) => `${c.audio}|${c.subtitle?.startsWith("e") ? c.subtitle : ""}|${c.quality}`;
+
+/** A transparent pixel, for the video's picture before it starts. */
+const NO_POSTER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 /** Seconds before the next episode starts by itself. */
@@ -212,6 +215,9 @@ function Video({
   const info = useRef<PlaybackInfo | null>(null);
   const directSeek = useRef(0);
   const lastSave = useRef(0);
+  // Where in the film it is, kept as it plays: what's saved on leaving, when the video element is
+  // already gone (React lets go of it before the clean-up below runs, so it can't be asked).
+  const lastPos = useRef(start);
   const metaRef = useRef(meta);
   const idleTimer = useRef<number | undefined>(undefined);
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -227,11 +233,23 @@ function Video({
   const [volume, setVolume] = useState(1);
   const [idle, setIdle] = useState(false);
   const [ended, setEnded] = useState(false);
-  const [resumed, setResumed] = useState(start > 0);
   const [converted, setConverted] = useState(false);
   const [choice, setChoice] = useState<Choice>(initial);
   const choiceRef = useRef<Choice>(initial);
   const [menu, setMenu] = useState(false);
+  // Escape (and a TV remote's Back) closes the menu, back to its button.
+  useEffect(() => {
+    if (!menu) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setMenu(false);
+      document.querySelector<HTMLElement>('.pf-controls button[aria-label="Sound, subtitles and quality"]')?.focus();
+    };
+    document.addEventListener("keydown", key, true);
+    return () => document.removeEventListener("keydown", key, true);
+  }, [menu]);
   const [speed, setSpeed] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   // Subtitle cues (times in the film), for the subtitles and stream they were read for.
@@ -255,14 +273,14 @@ function Video({
     async (leaving = false) => {
       const v = ref.current;
       const i = info.current;
-      if (!v || !i || !i.duration) return;
-      const position = filmTime(v);
+      if (!i || !i.duration || (!v && !leaving)) return;
+      const position = v && !leaving ? filmTime(v) : lastPos.current;
       if (position < 1) return;
       lastSave.current = Date.now();
       try {
-        const r = await api.saveProgress(kind, id, { ...metaRef.current, position, duration: i.duration, paused: v.paused });
+        const r = await api.saveProgress(kind, id, { ...metaRef.current, position, duration: i.duration, paused: leaving || !v || v.paused });
         if (r?.stopped && !leaving) {
-          v.pause();
+          v?.pause();
           setError(`${r.stopped}. You can start it again later.`);
         }
       } finally {
@@ -293,6 +311,9 @@ function Video({
     info.current = i;
     setCurrent(i);
     setTime(at);
+    lastPos.current = at;
+    // (The first save comes after a while of playing, not straight away: that'd only repeat `at`.)
+    lastSave.current = Date.now();
   }
 
   // Start, and stop the conversion on leaving.
@@ -301,7 +322,12 @@ function Video({
       .playback(kind, id, start, browserCaps(), choiceRef.current)
       .then((i) => adopt(i, start))
       .catch((e: unknown) => setError(errorMessage(e)));
+    // Gone to the background (the TV's Home button, another app): saved then too, as the page may
+    // not be back.
+    const hidden = () => document.visibilityState === "hidden" && void save();
+    document.addEventListener("visibilitychange", hidden);
     return () => {
+      document.removeEventListener("visibilitychange", hidden);
       void save(true);
       bridge()?.keepAwake(false);
       if (info.current?.session) void api.stopHls(info.current.session);
@@ -509,11 +535,6 @@ function Video({
           <strong>{meta.title}</strong>
           <span className="muted small">{meta.subtitle}</span>
         </div>
-        {current && current.mode === "hls" && (
-          <span className="pf-chip" title={current.summary}>
-            {current.video === "convert" || current.audio === "convert" ? "Converting" : "Repackaging"}
-          </span>
-        )}
         {next && (
           <Link to={nextLink(next)} replace className="btn btn-sm" title={next.label}>
             {next.kind === "episode" && !next.query.includes("playlist") ? "Next episode ▶" : "Next ▶"}
@@ -542,6 +563,9 @@ function Video({
           <video
             ref={ref}
             className="pf-video"
+            // An empty picture until the first frame: without one, Android's web view shows its own
+            // placeholder (a grey play button on white).
+            poster={NO_POSTER}
             autoPlay
             playsInline
             onClick={toggle}
@@ -554,6 +578,8 @@ function Video({
             }}
             onTimeUpdate={(e) => {
               setTime(filmTime(e.currentTarget));
+              // (Not before it has started: a new stream reads 0 until its first frame.)
+              if (e.currentTarget.currentTime > 0 && directSeek.current === 0) lastPos.current = filmTime(e.currentTarget);
               // Playing again after a stall doesn't always say so: moving is enough.
               if (!e.currentTarget.paused && e.currentTarget.readyState >= 3) setWaiting(false);
               if (Date.now() - lastSave.current > SAVE_EVERY_MS) void save();
@@ -592,7 +618,6 @@ function Video({
           {waiting && (
             <div className="pf-spinner">
               <Spinner />
-              {current?.mode === "hls" && <span className="muted small">{current.summary}…</span>}
             </div>
           )}
           <div className="pf-controls">
@@ -624,7 +649,7 @@ function Video({
             <input
               type="range"
               className="pf-seek"
-              tabIndex={document.documentElement.classList.contains("tv") ? -1 : undefined}
+              tabIndex={document.documentElement.classList.contains("remote") ? -1 : undefined}
               min={0}
               max={Math.max(1, Math.floor(duration))}
               step={1}
@@ -733,28 +758,13 @@ function Video({
                   ))}
                 </div>
               </section>
+              {/* How it's being played, for the curious (e.g. "Converting video HEVC 10-bit HDR → 1080p H.264"). */}
+              {current && <p className="pf-menu-info muted small">{current.mode === "direct" ? "Playing the file as it is" : current.summary}</p>}
             </div>
           )}
         </>
       )}
       {!error && <SkipButtons time={time} markers={markers.data} onSeek={seek} next={next} />}
-      {resumed && !error && (
-        <div className="pf-toast">
-          Resumed from {clock(start)}
-          <button
-            className="btn btn-sm"
-            onClick={() => {
-              seek(0);
-              setResumed(false);
-            }}
-          >
-            Start over
-          </button>
-          <button className="icon-btn" onClick={() => setResumed(false)} aria-label="Dismiss">
-            ✕
-          </button>
-        </div>
-      )}
       {ended && next && (
         <div className="pf-next">
           <span className="muted small">{countdown !== null ? `Up next in ${countdown} s` : "Up next"}</span>

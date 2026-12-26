@@ -6,9 +6,11 @@ import { ApiError } from "./api";
 import App from "./App";
 import "../src/styles.css";
 import "./playfish.css";
-import { startTv, tvMode } from "./tv";
+import { startTv } from "./tv";
+import { startMotion } from "./motion";
 
-if (tvMode()) startTv();
+startTv();
+startMotion();
 
 const queryClient = new QueryClient({
   defaultOptions: {
