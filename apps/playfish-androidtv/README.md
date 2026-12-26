@@ -1,5 +1,7 @@
 # Playfish for Android TV / Google TV
 
+![Playfish on a TV: Home, with the focused title in the banner](../../docs/screenshots/playfish-home.jpg)
+
 Playfish's web app, full screen, in its TV layout, driven with the remote. Arrows move between
 things, OK picks, Back goes back (and closes the app at Home), and play/pause, fast-forward and
 rewind work in the player. The screen stays on while a video plays.
