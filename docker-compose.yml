@@ -1,3 +1,9 @@
+# docker-compose.yml
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Compose stack for Blofish, Playfish, the torrent daemon, the share mounter and FlareSolverr.
+
 # blofish on Unraid (or any Docker host).
 #
 # Both containers mount the SAME host share at /data so imports can hardlink

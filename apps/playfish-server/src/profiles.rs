@@ -1,3 +1,9 @@
+// apps/playfish-server/src/profiles.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Viewer profiles on one sign-in, with PINs and limits.
+
 //! Profiles, like Plex Home: several viewers on one sign-in. The account's main profile
 //! manages the others (names, PINs, limits); anyone signed in can switch to a profile, with its
 //! PIN if it has one. PINs are 4 digits, kept as a salted hash; five wrong ones lock PIN entry

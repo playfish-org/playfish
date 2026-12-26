@@ -1,3 +1,9 @@
+// apps/playfish-server/src/access.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Per-person viewing limits: allowed libraries and maximum age rating.
+
 //! What each person may watch: which libraries, and up to which age rating, like Plex's
 //! restriction profiles. Admins (in Blofish) may watch everything. The limits are kept on the
 //! server: lists leave out what someone may not see, and details, streams and conversions of

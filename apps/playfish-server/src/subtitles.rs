@@ -1,3 +1,9 @@
+// apps/playfish-server/src/subtitles.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Finds subtitle files beside videos and converts them to WebVTT.
+
 //! Subtitles beside a video: "Movie (2008).srt", "Movie.en.forced.srt", or anything in a Subs
 //! folder next to it ("Subs/2_English.srt", "Subs/<episode>/3_English.srt"), as releases come.
 //! They're shown as text over the video, converted to WebVTT by ffmpeg.

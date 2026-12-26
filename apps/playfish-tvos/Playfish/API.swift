@@ -1,3 +1,9 @@
+// apps/playfish-tvos/Playfish/API.swift
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Apple TV app's client for Playfish's API, with the models it decodes.
+
 import Foundation
 
 /// Playfish's API (the same one its web app uses), signed in with a session cookie that

@@ -1,3 +1,11 @@
+/*
+ * web/playfish/playfish.css
+ * Playfish: https://playfish.org
+ * Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+ *
+ * Styles for Playfish's web app, including the TV layout.
+ */
+
 /* Playfish's own bits, on top of Blofish's styles (../src/styles.css). */
 
 .playfish-mark { flex: none; }

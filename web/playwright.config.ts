@@ -1,3 +1,9 @@
+// web/playwright.config.ts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Playwright settings for the browser tests of Playfish's web app.
+
 import { defineConfig } from "@playwright/test";
 
 // Browser tests for Playfish's web app (web/playfish). They run against Vite's dev server with the

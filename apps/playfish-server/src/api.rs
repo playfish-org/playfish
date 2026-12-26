@@ -1,3 +1,9 @@
+// apps/playfish-server/src/api.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Playfish's JSON HTTP API for its web app.
+
 //! Playfish's HTTP API, for its web app. Base path /api; JSON; errors are `{ "error": string }`.
 
 use crate::db;

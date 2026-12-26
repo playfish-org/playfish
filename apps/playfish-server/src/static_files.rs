@@ -1,3 +1,9 @@
+// apps/playfish-server/src/static_files.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Serves the embedded Playfish web app with client-side route fallback.
+
 //! Serves the embedded web app (web/dist-playfish), with index.html for client-side routes.
 
 use axum::http::{header, StatusCode, Uri};

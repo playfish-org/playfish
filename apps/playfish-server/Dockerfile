@@ -1,4 +1,10 @@
 # syntax=docker/dockerfile:1
+# apps/playfish-server/Dockerfile
+# Playfish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Docker image for Playfish, with a trimmed ffmpeg and GPU transcoding support.
+
 # Build from the workspace root:  docker build -f apps/playfish-server/Dockerfile -t playfish-server .
 
 FROM node:24-slim AS web

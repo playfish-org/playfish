@@ -1,3 +1,9 @@
+// web/playfish/SearchPage.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Search: films and series by title, ignoring case and accents.
+
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { EmptyState, Loading, PageHeader, SearchInput } from "../src/components/ui";

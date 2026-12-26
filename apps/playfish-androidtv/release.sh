@@ -1,4 +1,10 @@
 #!/bin/bash
+# apps/playfish-androidtv/release.sh
+# Playfish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Publishes the signed Android TV app as a GitHub release for installed apps to update from.
+
 # Publishes the Android TV app as a release on its public GitHub repository, where installed apps
 # look once a day for updates (Updater.kt): tag playfish-tv-<version>, the signed APK attached.
 #

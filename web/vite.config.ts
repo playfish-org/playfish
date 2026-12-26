@@ -1,3 +1,9 @@
+// web/vite.playfish.config.ts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Vite build and dev-server settings for Playfish's web app.
+
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 

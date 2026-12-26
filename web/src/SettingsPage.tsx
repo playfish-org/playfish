@@ -1,3 +1,9 @@
+// web/playfish/SettingsPage.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The admin's settings page for the server, such as GPU and transcoding choices.
+
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Badge, Button, ErrorState, Loading, PageHeader } from "../src/components/ui";

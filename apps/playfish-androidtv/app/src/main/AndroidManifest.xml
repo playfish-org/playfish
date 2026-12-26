@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  apps/playfish-androidtv/app/src/main/AndroidManifest.xml
+  Playfish: https://playfish.org
+  Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+
+  Android TV app manifest: permissions, TV launcher entry and the activity.
+-->
+
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />

@@ -1,3 +1,9 @@
+// apps/playfish-server/src/transcode.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Decides how to play a file (direct, remux or convert) and runs ffmpeg HLS sessions.
+
 //! Playing files the browser can't: ffprobe says what's in a file, the browser says what it can
 //! decode, and the file is then played as it is, repackaged (video and sound copied into HLS), or
 //! converted (sound to AAC, video to 1080p H.264, tone-mapped when it's HDR).

@@ -1,3 +1,9 @@
+// web/playfish/api.ts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Client for Playfish's own server API, with the types it sends and receives.
+
 import type { AlbumDetail, Artist, ArtistDetail, Episode, Library, Movie, Series, SeriesDetail } from "../src/api/types";
 
 export class ApiError extends Error {

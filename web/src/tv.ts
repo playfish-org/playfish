@@ -1,3 +1,9 @@
+// web/playfish/tv.ts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// TV remote navigation: moving the focus with the arrow keys, OK and Back.
+
 /**
  * TVs: the remote, and the TV layout ("10-foot UI").
  *

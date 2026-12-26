@@ -1,3 +1,9 @@
+// web/playfish/MoviePage.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// A film's page: Play or Resume, the trailer, watched, watchlist and rating.
+
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import MediaHero from "../src/components/MediaHero";

@@ -1,3 +1,9 @@
+// apps/playfish-tvos/Playfish/Views/Browse.swift
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Apple TV screens for browsing: Home, libraries, film and series pages and Settings.
+
 import SwiftUI
 
 /// What there is to watch: Home, each movie and series library, and Settings, along the top.

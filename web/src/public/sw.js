@@ -1,3 +1,9 @@
+// web/playfish/public/sw.js
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Service worker: makes Playfish installable and shows an offline page.
+
 // Playfish's service worker: makes Playfish installable as an app and shows a page of its own
 // when the server can't be reached. It caches nothing else: the library, pictures and video
 // always come from the server (and video needs its own range requests, which this never touches).

@@ -1,3 +1,9 @@
+// web/playfish/shared.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Pieces shared by Playfish's pages: cards, progress bars, the logo and helpers.
+
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import type { Artist, Movie, Series } from "../src/api/types";

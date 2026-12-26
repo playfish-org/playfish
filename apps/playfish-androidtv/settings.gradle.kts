@@ -1,3 +1,9 @@
+// apps/playfish-androidtv/settings.gradle.kts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Gradle project settings for the Android TV app: its name and modules.
+
 pluginManagement {
     repositories {
         google()

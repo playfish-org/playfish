@@ -1,3 +1,9 @@
+// web/playfish/Profiles.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Profile picking, PIN entry and switching between profiles.
+
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, ErrorState, Loading, Modal, PageHeader, Toggle } from "../src/components/ui";

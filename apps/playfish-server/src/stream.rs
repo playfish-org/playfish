@@ -1,3 +1,9 @@
+// apps/playfish-server/src/stream.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Streams library files as they are, with HTTP range seeking.
+
 //! Streaming files from the library: the file as it is, with seeking (HTTP ranges), for the
 //! browser to play. Paths only ever come from Blofish's records, never from the request.
 

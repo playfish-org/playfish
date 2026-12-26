@@ -1,3 +1,9 @@
+// apps/playfish-server/src/hwaccel.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Detects and selects GPU video conversion (NVENC or VAAPI) with CPU fallback.
+
 //! Converting video on a GPU: NVIDIA (NVENC/NVDEC) or Intel and AMD (VAAPI). Playfish tests
 //! what works when it starts (a tiny encode on each) and uses the first that does, unless an
 //! admin picked one or turned it off. Without a working GPU, video is converted on the CPU.

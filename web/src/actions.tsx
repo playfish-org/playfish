@@ -1,3 +1,9 @@
+// web/playfish/actions.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Buttons and menus for titles: watched, watchlist, playlists, ratings, trailers.
+
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Mark, type NewEntry, type Playlist } from "./api";

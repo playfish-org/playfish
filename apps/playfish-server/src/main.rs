@@ -1,3 +1,9 @@
+// apps/playfish-server/src/main.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Playfish server entry point: wiring, configuration and startup.
+
 //! Playfish: plays the library Blofish gathers. It reads the library from Blofish with an API
 //! key (keeping a copy of the lists, updated from Blofish's change feed), signs people in with
 //! their Blofish accounts, streams the files from the same /data Blofish sees, and remembers

@@ -1,3 +1,9 @@
+// apps/playfish-tvos/Playfish/App.swift
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Apple TV app entry point and the state of the app: server, sign-in and profile.
+
 import SwiftUI
 
 @main

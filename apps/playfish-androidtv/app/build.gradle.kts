@@ -1,3 +1,9 @@
+// apps/playfish-androidtv/app/build.gradle.kts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Build setup for the Android TV app: version, release signing and the update repository.
+
 import java.util.Properties
 
 plugins {

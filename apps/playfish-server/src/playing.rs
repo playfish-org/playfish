@@ -1,3 +1,9 @@
+// apps/playfish-server/src/playing.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Tracks who is watching what and lets admins stop streams.
+
 //! Who is watching what, for the Now playing page: a stream starts when the player asks how to
 //! play something, and stays listed while the player reports its position (every few seconds).
 //! An admin can stop a stream: its conversion ends, its files are refused for a minute, and the

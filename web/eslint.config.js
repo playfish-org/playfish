@@ -1,3 +1,9 @@
+// web/eslint.config.js
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// ESLint rules for the web app: TypeScript, React hooks and the Node mock server.
+
 import js from "@eslint/js";
 import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";

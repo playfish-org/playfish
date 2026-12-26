@@ -1,3 +1,9 @@
+// web/playfish/caps.ts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Detects which video and audio formats this browser can decode.
+
 import type { Caps } from "./api";
 
 /** What this browser can decode (in MP4 or WebM, through Media Source or natively). */

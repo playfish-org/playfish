@@ -1,3 +1,9 @@
+// web/playfish/PreferencesPage.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Preferences: languages, playback options and settings for this device.
+
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorState, Loading, PageHeader, Toggle } from "../src/components/ui";

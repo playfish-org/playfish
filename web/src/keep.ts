@@ -1,3 +1,9 @@
+// web/playfish/keep.ts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Keeps the library and lists on this device so Home appears at once on start.
+
 import type { QueryClient } from "@tanstack/react-query";
 
 /**

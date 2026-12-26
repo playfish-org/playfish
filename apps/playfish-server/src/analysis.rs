@@ -1,3 +1,9 @@
+// apps/playfish-server/src/analysis.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Background jobs for preview thumbnails and intro/credits detection.
+
 //! Work done in the background, one job at a time and at low priority: preview thumbnails for
 //! the timeline (one every ten seconds, ten by ten on a sheet), and where a season's intros and
 //! credits are (by comparing the sound of neighbouring episodes, see fingerprint.rs).

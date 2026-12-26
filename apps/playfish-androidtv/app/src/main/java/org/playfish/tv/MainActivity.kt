@@ -1,3 +1,9 @@
+// apps/playfish-androidtv/app/src/main/java/org/playfish/tv/MainActivity.kt
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Android TV app: Playfish's web app full screen, driven with the remote.
+
 package org.playfish.tv
 
 import android.annotation.SuppressLint

@@ -1,3 +1,9 @@
+// apps/playfish-tvos/Playfish/Views/Welcome.swift
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Apple TV first-run screens: server setup, sign-in and picking a profile.
+
 import SwiftUI
 
 /// The Playfish mark: a play triangle with a fish's tail.

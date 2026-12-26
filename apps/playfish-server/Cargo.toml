@@ -1,3 +1,9 @@
+# apps/playfish-server/Cargo.toml
+# Playfish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Cargo manifest for the Playfish server.
+
 [package]
 name = "playfish-server"
 description = "Playfish: plays the library Blofish gathers"

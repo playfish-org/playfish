@@ -1,3 +1,9 @@
+// web/playfish-tests/tv-remote.spec.ts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Playwright tests of TV remote navigation against a fake Playfish server.
+
 import { expect, test, type Page } from "@playwright/test";
 
 /*

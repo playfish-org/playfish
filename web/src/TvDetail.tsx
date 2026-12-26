@@ -1,3 +1,9 @@
+// web/playfish/TvDetail.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// A film's or series' page in the TV layout, with backdrop and episode rows.
+
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { Episode, SeasonGroup, SeriesDetail } from "../src/api/types";

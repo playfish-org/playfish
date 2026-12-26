@@ -1,3 +1,9 @@
+// web/playfish/SeriesPage.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// A series' page: its seasons and episodes, and which episode to carry on with.
+
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";

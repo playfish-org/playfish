@@ -1,3 +1,9 @@
+// web/playfish/VirtualGrid.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// A poster grid that builds only the rows on screen, to stay fast on TVs.
+
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 /**

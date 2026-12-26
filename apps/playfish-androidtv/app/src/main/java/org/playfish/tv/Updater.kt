@@ -1,3 +1,9 @@
+// apps/playfish-androidtv/app/src/main/java/org/playfish/tv/Updater.kt
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Android TV app updates: finds newer releases on GitHub and hands the APK to the installer.
+
 package org.playfish.tv
 
 import android.app.Activity

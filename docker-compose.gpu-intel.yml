@@ -1,3 +1,9 @@
+# docker-compose.gpu-intel.yml
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Compose override giving Playfish an Intel or AMD GPU (VAAPI) for transcoding.
+
 # Lets Playfish convert video on an Intel or AMD GPU (VAAPI: Intel Quick Sync, AMD VCN).
 #
 # Turn it on in .env, next to the other compose files:

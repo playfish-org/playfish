@@ -1,3 +1,9 @@
+// web/playfish/AdminPages.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Admin pages: users, who is watching now, and the transcoder panel.
+
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, EmptyState, ErrorState, Loading, Modal, PageHeader, Poster, Toggle } from "../src/components/ui";

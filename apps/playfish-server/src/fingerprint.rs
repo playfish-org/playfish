@@ -1,3 +1,9 @@
+// apps/playfish-server/src/fingerprint.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Sound fingerprints for finding shared theme tunes and credits between episodes.
+
 //! Sound fingerprints, for finding what two episodes share (the theme tune, the credits music).
 //! Each tenth of a second becomes 32 bits: whether the loudness difference between neighbouring
 //! frequency bands grew or shrank since the last frame (Haitsma and Kalker's method). Two

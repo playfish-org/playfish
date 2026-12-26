@@ -1,3 +1,9 @@
+// apps/playfish-tvos/Playfish/Views/Player.swift
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Apple TV player: a movie or episode full screen in Apple's player, then what is next.
+
 import AVKit
 import SwiftUI
 

@@ -1,3 +1,9 @@
+// web/playfish/Home.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Home page: continue watching, next up and the customisable rows.
+
 import { Fragment, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";

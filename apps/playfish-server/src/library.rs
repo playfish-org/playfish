@@ -1,3 +1,9 @@
+// apps/playfish-server/src/library.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Playfish's cached copy of Blofish's library lists, kept in sync from its change feed.
+
 //! Playfish's copy of Blofish's library lists (libraries, movies, series, artists), so pages
 //! load without asking Blofish each time. Blofish's change events ring a bell; Playfish then
 //! asks /sync what changed and fetches the lists that did again. Details (a series' episodes,

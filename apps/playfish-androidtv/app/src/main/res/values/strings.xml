@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  apps/playfish-androidtv/app/src/main/res/values/strings.xml
+  Playfish: https://playfish.org
+  Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+
+  Text shown by the Android TV app.
+-->
+
 <resources>
     <string name="app_name">Playfish</string>
     <string name="setup_title">Connect to Playfish</string>

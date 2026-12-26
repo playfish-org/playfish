@@ -1,3 +1,9 @@
+// web/playfish/vtt.ts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Parses WebVTT subtitle files into timed cues.
+
 /** A subtitle line: from/to in seconds, and its text (lines, tags stripped except i/b/u). */
 export interface Cue { start: number; end: number; text: string }
 

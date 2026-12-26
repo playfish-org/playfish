@@ -1,3 +1,9 @@
+// apps/playfish-server/src/lists.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Per-person watch state, ratings, watchlist and playlists.
+
 //! Watch state and lists, per person: marking things watched or unwatched, taking them off
 //! Continue watching, ratings, the watchlist and playlists.
 

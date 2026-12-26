@@ -1,3 +1,9 @@
+// web/playfish/LibraryPage.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// A library's page: its films, series or artists as a grid, with search and sorting.
+
 import { useState } from "react";
 import { useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";

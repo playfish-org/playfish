@@ -1,3 +1,9 @@
+// web/playfish/motion.ts
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// TV motion: rows and pages glide to the focus and the banner crossfades.
+
 /**
  * Motion on a TV: rows and pages glide to the focus instead of jumping, the banner crossfades,
  * posters and pages fade in. Android TV web views drop the browser's own smooth scrolling, so the

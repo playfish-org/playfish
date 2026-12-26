@@ -1,3 +1,9 @@
+// apps/playfish-server/src/admin.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Admin API: people and their limits, transcoder settings and current streams.
+
 //! Admin pages' API: people and what they may watch, the transcoder's settings, and what's
 //! playing now.
 

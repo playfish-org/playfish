@@ -1,3 +1,9 @@
+# Cargo.toml
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Rust workspace manifest: member crates, shared package settings and dependencies.
+
 [workspace]
 resolver = "2"
 members = ["crates/torrent-api", "crates/blofish-model", "crates/blofish-images", "crates/blofish-client", "apps/blofish-torrent", "apps/blofish-server", "apps/blofish-mount", "apps/playfish-server"]

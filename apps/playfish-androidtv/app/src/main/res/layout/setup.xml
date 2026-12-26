@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  apps/playfish-androidtv/app/src/main/res/layout/setup.xml
+  Playfish: https://playfish.org
+  Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+
+  The Android TV app's first-run screen, where the person enters Playfish's address.
+-->
+
 <!-- First run (and "Change address"): where Playfish is. Works with a remote: the field and the
      button take the focus in turn. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"

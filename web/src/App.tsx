@@ -1,3 +1,9 @@
+// web/playfish/App.tsx
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Playfish's web app shell: sign-in gate, routes and the menu.
+
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

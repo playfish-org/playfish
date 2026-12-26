@@ -1,3 +1,9 @@
+// apps/playfish-server/src/state.rs
+// Playfish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Shared application state for the Playfish server.
+
 use crate::db;
 use crate::library::Snapshot;
 use blofish_client::BlofishClient;
