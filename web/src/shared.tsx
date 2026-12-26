@@ -2,9 +2,21 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import type { Artist, Movie, Series } from "../src/api/types";
 import { Poster } from "../src/components/ui";
-import { api, type PlayKind, type Progress } from "./api";
+import { img } from "../src/lib/images";
+import { api, type Access, type PlayKind, type Progress } from "./api";
 
 export const STATUS_KEY = ["status"];
+
+/** Whether the TV layout is on (Preferences → This device; on by itself on TVs). */
+export const tvLayout = () => document.documentElement.classList.contains("tv");
+
+/** Age limits: the highest level someone may watch, its name and what it allows. */
+export const LEVELS: [Access["max_level"], string, string][] = [
+  [4, "Everything", "No age limit"],
+  [3, "Teens", "Up to PG-13 / TV-14 (ages up to 15)"],
+  [2, "Older kids", "Up to PG / TV-PG (ages up to 11)"],
+  [1, "Little kids", "G, TV-Y and TV-G only (ages up to 6)"],
+];
 
 /** Library kinds Playfish can play so far. */
 export const playable = (kind: string) => kind === "movie" || kind === "tv" || kind === "music";
@@ -64,6 +76,24 @@ export function WatchedTick({ p }: { p?: Progress }) {
     <span className="pf-watched" title="Watched" aria-label="Watched">
       ✓
     </span>
+  );
+}
+
+/** A wide card (the backdrop, with the title on it), for Continue watching and Next up on a TV, and episodes. */
+export function WideCard({ to, art, title, sub, p, feature, children }: { to: string; art: string | null; title: string; sub: string; p?: Progress; feature?: string; children?: React.ReactNode }) {
+  const src = img(art, 640);
+  return (
+    <Link to={to} className="media-card pf-wide" data-feature={feature}>
+      <div className="media-card-poster pf-wide-art">
+        {src ? <img src={src} alt={title} loading="lazy" decoding="async" onLoad={(e) => e.currentTarget.classList.add("loaded")} /> : <div className="poster-empty" />}
+        <div className="pf-wide-text">
+          <strong>{title}</strong>
+          <span>{sub}</span>
+        </div>
+        <ProgressBar p={p} />
+        {children}
+      </div>
+    </Link>
   );
 }
 

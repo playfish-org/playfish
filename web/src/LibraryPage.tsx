@@ -7,6 +7,7 @@ import { decade, languageName, ListControls, titleSort, useListView, type ListCo
 import { api, type Progress } from "./api";
 import { ArtistCard, MovieCard, SeriesCard, progressOf, useProgress, watchedEpisodes } from "./shared";
 import { useRatings } from "./actions";
+import { VirtualGrid } from "./VirtualGrid";
 
 /** The titles in a library: those whose root folder is one of its folders. */
 function inLibrary<T extends { root_folder_id: number }>(lib: Library, items: T[] | undefined): T[] {
@@ -24,10 +25,6 @@ export default function LibraryPage() {
   if (lib.kind === "tv") return <SeriesLibrary key={lib.id} lib={lib} />;
   if (lib.kind === "music") return <MusicLibrary key={lib.id} lib={lib} />;
   return <EmptyState title={`Playfish can't play ${lib.name} yet`} />;
-}
-
-function Grid({ children }: { children: React.ReactNode }) {
-  return <div className="poster-grid">{children}</div>;
 }
 
 function movieConfig(lib: Library, progress: Map<string, Progress>, ratings: Map<string, number>): ListConfig<Movie> {
@@ -77,11 +74,7 @@ function MovieLibrary({ lib }: { lib: Library }) {
       ) : (
         <>
           <ListControls view={view} noun={["movie", "movies"]} />
-          <Grid>
-            {view.shown.map((m) => (
-              <MovieCard key={m.id} m={m} p={progressOf(progress, "movie", m.id)} />
-            ))}
-          </Grid>
+          <VirtualGrid items={view.shown} keyOf={(m) => m.id} render={(m) => <MovieCard m={m} p={progressOf(progress, "movie", m.id)} />} />
         </>
       )}
     </div>
@@ -135,11 +128,7 @@ function SeriesLibrary({ lib }: { lib: Library }) {
       ) : (
         <>
           <ListControls view={view} noun={["series", "series"]} />
-          <Grid>
-            {view.shown.map((s) => (
-              <SeriesCard key={s.id} s={s} watched={seen.get(s.id)} />
-            ))}
-          </Grid>
+          <VirtualGrid items={view.shown} keyOf={(s) => s.id} render={(s) => <SeriesCard s={s} watched={seen.get(s.id)} />} />
         </>
       )}
     </div>
@@ -180,11 +169,7 @@ function MusicLibrary({ lib }: { lib: Library }) {
       ) : (
         <>
           <ListControls view={view} noun={["artist", "artists"]} />
-          <Grid>
-            {view.shown.map((a) => (
-              <ArtistCard key={a.id} a={a} />
-            ))}
-          </Grid>
+          <VirtualGrid items={view.shown} keyOf={(a) => a.id} render={(a) => <ArtistCard a={a} />} />
         </>
       )}
     </div>

@@ -60,3 +60,23 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Inside the emulator, the computer running Playfish is at `10.0.2.2`, so the address is
 `10.0.2.2:7980`.
+
+## Updates
+
+The app updates itself from the releases of its public GitHub repository (`playfishUpdateRepo`
+in `gradle.properties`, "owner/name"; empty, it doesn't look). Once a day, when Playfish comes to
+the front (never over a video), it looks for a release tagged `playfish-tv-<version>` with an
+`.apk` attached and newer than itself, and offers it: **Update** downloads it and hands it to
+Android's installer, **Later** asks again the next day. Preferences → This device shows the
+version and has **Check for updates**.
+
+The first update asks for Playfish to be allowed to install apps (Android's "Install unknown
+apps"), once. Android installs an update only if it's signed with the same key as the installed
+app, and Playfish checks the download is itself at a higher version first.
+
+To publish one: raise `playfishVersion` in `app/build.gradle.kts`, commit, then
+
+```sh
+gh auth login            # once
+./release.sh "What's new, shown on the TV"
+```

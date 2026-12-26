@@ -3,8 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, ErrorState, Loading, Modal, PageHeader, Toggle } from "../src/components/ui";
 import { errorMessage } from "../src/lib/format";
 import { api, QUALITIES, type Access, type Profile } from "./api";
-import { LEVELS } from "./AdminPages";
-import { PlayfishMark, playable } from "./shared";
+import { LEVELS, PlayfishMark, playable } from "./shared";
+import { forget } from "./keep";
 
 export function Avatar({ name, color, size = 40 }: { name: string; color: string; size?: number }) {
   return (
@@ -104,6 +104,7 @@ export function ProfilePicker() {
             className="btn"
             onClick={async () => {
               await api.logout();
+              await forget();
               window.location.assign("/");
             }}
           >

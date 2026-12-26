@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import Shelf from "../src/components/Shelf";
@@ -6,13 +6,14 @@ import { Button, EmptyState, Loading, Modal, Poster, Toggle } from "../src/compo
 import { episodeCode } from "../src/lib/format";
 import { img } from "../src/lib/images";
 import { glide } from "./motion";
+import { useWatchNext } from "./watchNext";
+import { tvLayout } from "./shared";
 import type { Artist, Movie, Series } from "../src/api/types";
 import { api, type HomeShelf, type NextUp, type Prefs, type Progress, type ShelfId } from "./api";
-import { ArtistCard, MovieCard, ProgressBar, SeriesCard, useProgress, progressOf, watchedEpisodes } from "./shared";
+import { ArtistCard, MovieCard, ProgressBar, SeriesCard, useProgress, progressOf, watchedEpisodes, WideCard } from "./shared";
 import { Popover, useRatings, useRefreshState, useWatchlist } from "./actions";
 
 /** The TV layout (Home then has a banner, and wide cards for carrying on). */
-const tvLayout = () => document.documentElement.classList.contains("tv");
 
 /** What Home's TV banner shows for a card. */
 interface Feature {
@@ -59,7 +60,7 @@ function Banner({ f }: { f: Feature | undefined }) {
   return (
     <div className="pf-banner" aria-hidden>
       {layers.map((l) => (
-        <img key={l.n} className="pf-banner-art" src={l.src} alt="" decoding="async" onLoad={(e) => crossfade(e.currentTarget, true)} onError={(e) => crossfade(e.currentTarget, false)} />
+        <img key={l.n} className="pf-banner-art" src={l.src} alt="" decoding="async" fetchPriority="high" onLoad={(e) => crossfade(e.currentTarget, true)} onError={(e) => crossfade(e.currentTarget, false)} />
       ))}
       <div className="pf-banner-info" key={f.title}>
         <h1>{f.title}</h1>
@@ -71,21 +72,16 @@ function Banner({ f }: { f: Feature | undefined }) {
   );
 }
 
-/** A wide card (the backdrop, with the title on it), for Continue watching and Next up on a TV. */
-function WideCard({ to, art, title, sub, p, feature }: { to: string; art: string | null; title: string; sub: string; p?: Progress; feature: string }) {
-  const src = img(art, 640);
-  return (
-    <Link to={to} className="media-card pf-wide" data-feature={feature}>
-      <div className="media-card-poster pf-wide-art">
-        {src ? <img src={src} alt={title} loading="lazy" decoding="async" onLoad={(e) => e.currentTarget.classList.add("loaded")} /> : <div className="poster-empty" />}
-        <div className="pf-wide-text">
-          <strong>{title}</strong>
-          <span>{sub}</span>
-        </div>
-        <ProgressBar p={p} />
-      </div>
-    </Link>
-  );
+/** Backdrops already fetched ahead. */
+const preloaded = new Set<string>();
+
+/** The banner, for whichever card has the focus (`showRef` is handed the card's key). */
+function FocusBanner({ features, showRef }: { features: Map<string, Feature>; showRef: React.RefObject<(key: string) => void> }) {
+  const [focused, setFocused] = useState<string | null>(null);
+  useEffect(() => {
+    showRef.current = setFocused;
+  }, [showRef]);
+  return <Banner f={(focused && features.get(focused)) || features.values().next().value} />;
 }
 
 function ContinueCard({ p, art, feature }: { p: Progress; art?: string | null; feature?: string }) {
@@ -184,9 +180,12 @@ export default function Home() {
   const nextUp = useQuery({ queryKey: ["progress", "next-up"], queryFn: api.nextUp, enabled: shown("next_up") });
   const playlists = useQuery({ queryKey: ["playlists"], queryFn: api.playlists, enabled: shown("playlists") });
   const [customising, setCustomising] = useState(false);
-  const [focused, setFocused] = useState<string | null>(null);
-  // (The banner follows a moment later: holding an arrow down doesn't flash every backdrop.)
+  useWatchNext(cont.data, nextUp.data, movies.data, series.data);
+  // The banner follows the focus (only the banner is drawn again, not the page), a moment later:
+  // holding an arrow down doesn't flash every backdrop.
+  const showFeature = useRef<(key: string) => void>(() => {});
   const bannerTimer = useRef(0);
+  const bannerMoved = useRef(false);
   const tv = tvLayout();
   const seen = watchedEpisodes(progress);
   // A fresh pick each visit, steady while on the page.
@@ -369,7 +368,19 @@ export default function Home() {
       const key = el.closest<HTMLElement>("[data-feature]")?.dataset.feature;
       if (key) {
         window.clearTimeout(bannerTimer.current);
-        bannerTimer.current = window.setTimeout(() => setFocused(key), focused ? 160 : 0);
+        bannerTimer.current = window.setTimeout(() => showFeature.current(key), bannerMoved.current ? 160 : 0);
+        bannerMoved.current = true;
+        // The backdrops either side, fetched ahead (so they're there by the time the banner shows them).
+        const card = el.closest<HTMLElement>("[data-feature]")!;
+        const wrap = card.parentElement?.matches(".pf-card-wrap") ? card.parentElement : card;
+        for (const near of [wrap.previousElementSibling, wrap.nextElementSibling]) {
+          const k = (near?.matches("[data-feature]") ? (near as HTMLElement) : near?.querySelector<HTMLElement>("[data-feature]"))?.dataset.feature;
+          const src = k && img(features.get(k)?.backdrop, 1280);
+          if (src && !preloaded.has(src)) {
+            preloaded.add(src);
+            new Image().src = src;
+          }
+        }
       }
       // A row, or whatever else has the focus (Customise Home), sits just under the banner.
       const row = el.closest(".shelf") ?? el;
@@ -379,10 +390,9 @@ export default function Home() {
         glide(window, "y", Math.max(0, top));
       });
     };
-    const shownFeature = (focused && features.get(focused)) || features.values().next().value;
     return (
       <div className="page pf-home pf-home-tv" onFocus={onFocus}>
-        <Banner f={shownFeature} />
+        <FocusBanner features={features} showRef={showFeature} />
         {rows}
         {customise}
         {customising && prefs.data && <CustomiseHome prefs={prefs.data} order={order} onClose={() => setCustomising(false)} />}

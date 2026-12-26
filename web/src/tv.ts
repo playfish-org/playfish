@@ -10,7 +10,7 @@
  * off (kept in this browser).
  */
 
-import { glide, reveal } from "./motion";
+import { glide, gliding, reveal } from "./motion";
 
 const KEY = "playfish.tv";
 
@@ -111,6 +111,8 @@ function nearest(from: HTMLElement, dir: Dir): HTMLElement | null {
 function first(): HTMLElement | null {
   const main = document.querySelector<HTMLElement>(".content") ?? document.body;
   const all = [...main.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(visible);
+  // (A film's or series' page on a TV starts on Play, above its episodes.)
+  if (main.querySelector(".pf-detail-tv")) return all.find((el) => el.matches(".btn-primary")) ?? all[0] ?? null;
   return all.find((el) => el.matches(".media-card")) ?? all.find((el) => el.matches(".btn-primary")) ?? all[0] ?? [...scope().querySelectorAll<HTMLElement>(FOCUSABLE)].find(visible) ?? null;
 }
 
@@ -146,6 +148,11 @@ function backToPage(): boolean {
 interface Bridge {
   changeServer(): void;
   keepAwake(on: boolean): void;
+  /** Continue watching for the TV's home screen (watchNext.ts); not in the app's first version. */
+  watchNext?(items: string): void;
+  /** The app's version, and looking for an update now (the app's 0.3.0 on). */
+  appVersion?(): string;
+  checkForUpdate?(): void;
 }
 export function bridge(): Bridge | null {
   return (window as unknown as { PlayfishTV?: Bridge }).PlayfishTV ?? null;
@@ -246,7 +253,12 @@ function restore(): boolean {
   }
   const spot = spots.get(restoring.key);
   const el = spot && find(spot.id);
-  if (!spot || !el || !visible(el)) return true; // (not drawn yet: tried again as the page changes)
+  if (!spot || !el || !visible(el)) {
+    // (Not drawn yet: tried again as the page changes. A long library builds only the cards near
+    // where it's scrolled, so it's scrolled back first, once it's long enough.)
+    if (spot && document.documentElement.scrollHeight - window.innerHeight >= spot.y - 1 && Math.abs(window.scrollY - spot.y) > 1) window.scrollTo({ top: spot.y });
+    return true;
+  }
   restoring = null;
   window.scrollTo({ top: spot.y });
   el.focus({ preventScroll: true });
@@ -259,6 +271,8 @@ function pageFirst(): HTMLElement | null {
   const main = document.querySelector<HTMLElement>(".content");
   if (!main) return null;
   const all = [...main.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => visible(el) && !el.matches(".pf-card-menu"));
+  // (A film's or series' page on a TV starts on Play, above its episodes.)
+  if (main.querySelector(".pf-detail-tv")) return all.find((el) => el.matches(".btn-primary")) ?? all[0] ?? null;
   return all.find((el) => el.matches(".media-card")) ?? all.find((el) => el.matches(".btn-primary")) ?? all[0] ?? null;
 }
 
@@ -369,7 +383,7 @@ function startRemote() {
         // page, Up and Down scroll a little instead, so a long page can still be read.
         if (!next) {
           e.preventDefault();
-          if (!inMenu(active) && (dir === "up" || dir === "down") && !document.querySelector(".pf-home-tv")) glide(window, "y", Math.max(0, window.scrollY + (dir === "down" ? 1 : -1) * window.innerHeight * 0.4));
+          if (!inMenu(active) && (dir === "up" || dir === "down") && !document.querySelector(".pf-home-tv") && !gliding(window, "y")) glide(window, "y", Math.max(0, window.scrollY + (dir === "down" ? 1 : -1) * window.innerHeight * 0.4));
         }
         if (next) {
           e.preventDefault();

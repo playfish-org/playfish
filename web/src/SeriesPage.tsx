@@ -7,7 +7,8 @@ import { Badge, ErrorState, Loading } from "../src/components/ui";
 import { episodeCode, formatDate } from "../src/lib/format";
 import { api, type Mark, type Progress } from "./api";
 import { AddToPlaylist, Stars, TrailerButton, useRatings, useRefreshState, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
-import { clock, progressOf, useProgress } from "./shared";
+import { clock, progressOf, tvLayout, useProgress } from "./shared";
+import { TvDetail, TvSeasons } from "./TvDetail";
 
 /** The episode to carry on with: the one in progress, else the first not watched. */
 function nextUp(seasons: SeasonGroup[], progress: Map<string, Progress>): Episode | undefined {
@@ -42,6 +43,37 @@ export default function SeriesPage() {
   const all = playable(s.seasons).filter((e) => e.season > 0);
   const watchedAll = all.length > 0 && all.every((e) => progressOf(progress, "episode", e.id)?.watched);
   const left = all.filter((e) => !progressOf(progress, "episode", e.id)?.watched).length;
+  const actions = (
+    <>
+      {next && (
+        <Link to={`/play/episode/${next.id}?series=${s.id}`} className="btn btn-primary">
+          ▶ {progressOf(progress, "episode", next.id) ? "Resume" : "Play"} {episodeCode(next.season, next.episode)}
+        </Link>
+      )}
+      {next && (progressOf(progress, "episode", next.id)?.position ?? 0) >= 30 && (
+        <Link to={`/play/episode/${next.id}?series=${s.id}&from=0`} className="btn">
+          Play from the start
+        </Link>
+      )}
+      <TrailerButton kind="series" id={s.id} title={s.title} />
+      <WatchedButton watched={watchedAll} items={all.map((e) => mark(s, e))} label={["Mark all watched", "Mark all unwatched"]} />
+      <WatchlistButton kind="series" id={s.id} listed={watchlist.has.has(`series:${s.id}`)} />
+      <Stars kind="series" id={s.id} rating={ratings.get(`series:${s.id}`)} />
+    </>
+  );
+  if (tvLayout())
+    return (
+      <TvDetail
+        title={s.title}
+        backdrop={s.backdrop_url}
+        kind="tv"
+        facts={[s.year && String(s.year), s.certification, s.genres.slice(0, 3).join(", "), watchedAll ? "Watched" : left < all.length && `${left} left to watch`]}
+        overview={s.overview}
+        actions={actions}
+      >
+        <TvSeasons series={s} seasons={seasons} progress={progress} start={next?.season ?? seasons[0]?.season} mark={(e) => mark(s, e)} />
+      </TvDetail>
+    );
   return (
     <MediaHero
       title={s.title}
@@ -57,24 +89,7 @@ export default function SeriesPage() {
         </>
       }
       facts={s.genres.join(", ")}
-      actions={
-        <>
-          {next && (
-            <Link to={`/play/episode/${next.id}?series=${s.id}`} className="btn btn-primary">
-              ▶ {progressOf(progress, "episode", next.id) ? "Resume" : "Play"} {episodeCode(next.season, next.episode)}
-            </Link>
-          )}
-          {next && (progressOf(progress, "episode", next.id)?.position ?? 0) >= 30 && (
-            <Link to={`/play/episode/${next.id}?series=${s.id}&from=0`} className="btn">
-              Play from the start
-            </Link>
-          )}
-          <TrailerButton kind="series" id={s.id} title={s.title} />
-          <WatchedButton watched={watchedAll} items={all.map((e) => mark(s, e))} label={["Mark all watched", "Mark all unwatched"]} />
-          <WatchlistButton kind="series" id={s.id} listed={watchlist.has.has(`series:${s.id}`)} />
-          <Stars kind="series" id={s.id} rating={ratings.get(`series:${s.id}`)} />
-        </>
-      }
+      actions={actions}
     >
       <p className="overview">{s.overview}</p>
       <div className="pf-seasons">

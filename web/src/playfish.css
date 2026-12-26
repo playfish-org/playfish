@@ -330,10 +330,26 @@ html.remote .pf-card-wrap:focus-within .pf-card-menu { opacity: 1; }
 html.remote :is(.pf-ep, .pf-track, .pf-pl-row):focus { background: rgb(255 255 255 / 0.12); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.9); border-radius: 10px; }
 /* Panels: more room between switches, buttons and fields from across the room. */
 html.tv .panel { padding: 24px 28px; margin-bottom: 22px; }
-html.tv .panel > .toggle { margin-top: 22px; gap: 14px; }
-html.tv .panel > .toggle + .toggle { margin-top: 18px; }
 html.tv .panel > .btn { margin-top: 24px; }
-html.tv .form-grid { gap: 22px 28px; }
+.pf-device-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+html.tv .pf-device-buttons { margin-top: 24px; }
+/* Settings and Preferences on a TV: one setting a row, its name (and a note) on the left, its
+   value or switch on the right, rows divided by a faint line; the row lights up while it has the
+   focus, like the TV's own settings. */
+html.tv .form-grid { grid-template-columns: 1fr; gap: 0; }
+html.tv .panel :is(.field, .toggle) {
+  display: grid; grid-template-columns: 1fr minmax(260px, 40%); align-items: center; column-gap: 28px; row-gap: 4px;
+  padding: 14px 16px; margin: 0 -16px; border-radius: 12px; border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+html.tv .panel :is(.field, .toggle):first-of-type, html.tv .panel h3 + :is(.field, .toggle, .form-grid) > .field:first-child { border-top-color: transparent; }
+html.tv .panel .field > .field-label { grid-column: 1; grid-row: 1; text-transform: none; letter-spacing: 0; font-size: 1.1rem; font-weight: 550; color: #fff; }
+html.tv .panel .field > :is(select, input, textarea) { grid-column: 2; grid-row: 1 / span 2; width: 100%; }
+html.tv .panel .field > small { grid-column: 1; grid-row: 2; }
+html.tv .panel .toggle > .toggle-label { grid-column: 1; grid-row: 1; font-size: 1.1rem; color: #fff; }
+html.tv .panel .toggle > .toggle-track { grid-column: 2; grid-row: 1; justify-self: end; }
+html.tv .panel .toggle > input { grid-column: 2; grid-row: 1; }
+html.remote.tv .panel :is(.field, .toggle):has(:focus) { background: rgb(255 255 255 / 0.1); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.9); border-top-color: transparent; }
+html.remote.tv .panel .field :is(select, input):focus { box-shadow: none; border-color: rgb(255 255 255 / 0.5); }
 /* Pop-up menus (a card's ⋯, the account menu, Add to playlist): bigger rows. */
 html.tv .pf-pop-menu { min-width: 300px; max-height: 60vh; padding: 8px; }
 html.tv .pf-pop-menu > button, html.tv .pf-pop-menu > a { padding: 12px 16px; font-size: 1.05rem; }
@@ -397,6 +413,32 @@ html.tv .shelf .media-card.pf-wide { width: clamp(260px, 23vw, 420px); }
 .pf-wide-text span { color: rgb(255 255 255 / 0.75); font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-wide .pf-progress { height: 5px; }
 
+/* ------------------------------------------------------------------ A film's or series' page on a TV */
+/* Its backdrop across the screen behind everything, faded into the page on the left and below;
+   the title, what it is and the buttons over it; a series' seasons as rows of episodes below. */
+html.tv .pf-detail-tv { position: relative; padding-bottom: 6vh; }
+html.tv .pf-detail-art {
+  position: fixed; z-index: 0; top: 0; right: 0; width: 72vw; height: 78vh; object-fit: cover; object-position: center 20%; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40%), linear-gradient(to top, transparent, #000 45%);
+  -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent, #000 40%), linear-gradient(to top, transparent, #000 45%); mask-composite: intersect;
+}
+html.tv .pf-detail-info { position: relative; z-index: 1; width: min(72%, 1200px); padding-top: 9vh; text-shadow: 0 2px 12px rgb(0 0 0 / 0.6); }
+html.tv .pf-detail-info h1, html.tv .pf-detail-info .pf-banner-facts, html.tv .pf-detail-overview { max-width: min(62vw, 900px); }
+html.tv .pf-detail-info h1 { margin: 0 0 0.6rem; font-size: 2.8rem; line-height: 1.08; font-weight: 800; letter-spacing: -0.02em; color: #fff; }
+html.tv .pf-detail-overview { margin: 0.6rem 0 1.4rem; color: rgb(255 255 255 / 0.85); font-size: 1.05rem; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+html.tv .pf-detail-info .detail-actions { text-shadow: none; }
+html.tv .pf-tv-seasons { position: relative; z-index: 1; margin-top: 3vh; }
+.pf-season-tabs { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.2rem; }
+.pf-season-tab { border: 0; border-radius: 999px; padding: 0.5rem 1.1rem; font: inherit; font-size: 0.95rem; color: rgb(255 255 255 / 0.7); background: rgb(255 255 255 / 0.08); cursor: pointer; }
+.pf-season-tab.on { color: #fff; background: rgb(255 255 255 / 0.2); font-weight: 650; }
+html.remote .pf-season-tab:focus { color: #0b0f14; background: #fff; outline: none; }
+html.tv .pf-tv-seasons .shelf-head h2 { font-size: 1.1rem; margin: 0; color: rgb(255 255 255 / 0.9); }
+html.tv .pf-tv-seasons .shelf .media-card.pf-wide { width: clamp(240px, 21vw, 380px); }
+.pf-ep-about { margin: 0; min-height: 4.6em; max-width: 62vw; font-size: 1rem; line-height: 1.5; }
+.pf-ep-about-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: rgb(255 255 255 / 0.75); }
+html.motion .pf-detail-art { opacity: 0; transition: opacity 0.45s ease; }
+html.motion .pf-detail-art.loaded { opacity: 1; }
+
 /* ------------------------------------------------------------------ Motion (html.motion) */
 /* Preferences → This device → Animations. On: rows glide (motion.ts), and these fade and sink.
    Off: nothing moves by itself. */
@@ -433,3 +475,7 @@ html.motion.tv .pf-card-wrap .pf-pop-menu { animation: pf-pop 0.18s ease-out; }
 /* (Its ⋯ button's layer goes above the banner and everything else while it's open.) */
 html.tv .pf-card-wrap > .pf-pop:has(.pf-pop-menu) { z-index: 70; }
 @keyframes pf-pop { from { opacity: 0; transform: translate(-50%, -50%) scale(0.96); } to { opacity: 1; transform: translate(-50%, -50%); } }
+
+/* A long library builds only the rows near the screen (VirtualGrid); the browser's own keeping of
+   the scroll position would fight the room it leaves for the others. */
+.pf-virtual { overflow-anchor: none; }

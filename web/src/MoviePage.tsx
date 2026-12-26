@@ -4,7 +4,8 @@ import MediaHero from "../src/components/MediaHero";
 import { Badge, ErrorState, Loading } from "../src/components/ui";
 import { languageName, resolutionLabel } from "../src/lib/listView";
 import { api } from "./api";
-import { clock, progressOf, useProgress } from "./shared";
+import { clock, progressOf, tvLayout, useProgress } from "./shared";
+import { TvDetail } from "./TvDetail";
 import { AddToPlaylist, Stars, TrailerButton, useRatings, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
 
 export default function MoviePage() {
@@ -18,6 +19,36 @@ export default function MoviePage() {
   const m = movie.data;
   const p = progressOf(progress, "movie", m.id);
   const resume = p && !p.watched && p.position >= 30;
+  const actions = m.file ? (
+    <>
+      <Link to={`/play/movie/${m.id}`} className="btn btn-primary">
+        ▶ {resume ? `Resume from ${clock(p.position)}` : "Play"}
+      </Link>
+      {resume && (
+        <Link to={`/play/movie/${m.id}?from=0`} className="btn">
+          Play from the start
+        </Link>
+      )}
+      <TrailerButton kind="movie" id={m.id} title={m.title} />
+      <WatchedButton watched={!!p?.watched} items={[{ kind: "movie", id: m.id, title: m.title, subtitle: m.year ? String(m.year) : "", poster_url: m.poster_url }]} />
+      <WatchlistButton kind="movie" id={m.id} listed={watchlist.has.has(`movie:${m.id}`)} />
+      <AddToPlaylist kind="video" items={() => [{ kind: "movie", item_id: m.id, parent_id: null, title: m.title, subtitle: m.year ? String(m.year) : "", poster_url: m.poster_url, duration: null }]} />
+      <Stars kind="movie" id={m.id} rating={ratings.get(`movie:${m.id}`)} />
+    </>
+  ) : (
+    <span className="muted">Not on disk yet.</span>
+  );
+  if (tvLayout())
+    return (
+      <TvDetail
+        title={m.title}
+        backdrop={m.backdrop_url}
+        kind="movie"
+        facts={[m.year && String(m.year), m.certification, m.file && (resolutionLabel(m.file.quality.resolution) || m.file.quality.name), m.genres.slice(0, 3).join(", "), m.language && languageName(m.language), p?.watched && "Watched"]}
+        overview={m.overview}
+        actions={actions}
+      />
+    );
   return (
     <MediaHero
       title={m.title}
@@ -38,27 +69,7 @@ export default function MoviePage() {
           {m.language && <span className="muted"> · {languageName(m.language)}</span>}
         </>
       }
-      actions={
-        m.file ? (
-          <>
-            <Link to={`/play/movie/${m.id}`} className="btn btn-primary">
-              ▶ {resume ? `Resume from ${clock(p.position)}` : "Play"}
-            </Link>
-            {resume && (
-              <Link to={`/play/movie/${m.id}?from=0`} className="btn">
-                Play from the start
-              </Link>
-            )}
-            <TrailerButton kind="movie" id={m.id} title={m.title} />
-            <WatchedButton watched={!!p?.watched} items={[{ kind: "movie", id: m.id, title: m.title, subtitle: m.year ? String(m.year) : "", poster_url: m.poster_url }]} />
-            <WatchlistButton kind="movie" id={m.id} listed={watchlist.has.has(`movie:${m.id}`)} />
-            <AddToPlaylist kind="video" items={() => [{ kind: "movie", item_id: m.id, parent_id: null, title: m.title, subtitle: m.year ? String(m.year) : "", poster_url: m.poster_url, duration: null }]} />
-            <Stars kind="movie" id={m.id} rating={ratings.get(`movie:${m.id}`)} />
-          </>
-        ) : (
-          <span className="muted">Not on disk yet.</span>
-        )
-      }
+      actions={actions}
     >
       <p className="overview">{m.overview}</p>
     </MediaHero>

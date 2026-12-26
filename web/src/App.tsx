@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icons } from "../src/components/icons";
@@ -11,22 +11,40 @@ import MoviePage from "./MoviePage";
 import SeriesPage from "./SeriesPage";
 import { AlbumPage, ArtistPage } from "./MusicPages";
 import Player from "./Player";
-import SettingsPage from "./SettingsPage";
 import PreferencesPage from "./PreferencesPage";
 import { PlaylistPage, PlaylistsPage, WatchlistPage } from "./ListsPages";
-import { NowPlayingPage, UsersPage } from "./AdminPages";
+import SearchPage from "./SearchPage";
 import { Avatar, ProfilePicker, ProfilesPage } from "./Profiles";
 import { Popover } from "./actions";
 import { PlayfishMark, playable, STATUS_KEY } from "./shared";
+import { bringBack, forget } from "./keep";
+
+// The admin's pages, fetched when first opened (most people never do).
+const SettingsPage = lazy(() => import("./SettingsPage"));
+const UsersPage = lazy(() => import("./AdminPages").then((m) => ({ default: m.UsersPage })));
+const NowPlayingPage = lazy(() => import("./AdminPages").then((m) => ({ default: m.NowPlayingPage })));
 
 export default function App() {
   const status = useQuery({ queryKey: STATUS_KEY, queryFn: api.status, staleTime: Infinity });
+  // What this profile saw last time, put back before Home is first drawn (keep.ts).
+  const qc = useQueryClient();
+  const userId = status.data?.user && !status.data.needs_profile ? status.data.user.user_id : undefined;
+  const [back, setBack] = useState<number | null>(null);
+  useEffect(() => {
+    if (userId === undefined) return;
+    let live = true;
+    void bringBack(qc, userId).then(() => live && setBack(userId));
+    return () => {
+      live = false;
+    };
+  }, [qc, userId]);
   if (status.isPending) return <Loading />;
   if (status.isError) return <div className="auth-shell"><div className="auth-card"><h1>Playfish can't start</h1><p className="muted">{String(status.error)}</p></div></div>;
   const s = status.data;
   if (!s.configured) return <Setup suggestedUrl={s.blofish_url} />;
   if (!s.user) return <Login />;
   if (s.needs_profile) return <ProfilePicker />;
+  if (back !== s.user.user_id) return null; // (a moment: the database answers in milliseconds)
   return (
     <Routes>
       <Route path="/who" element={<ProfilePicker />} />
@@ -41,6 +59,7 @@ export default function App() {
         <Route path="/preferences" element={<PreferencesPage />} />
         {s.user.main && <Route path="/profiles" element={<ProfilesPage />} />}
         <Route path="/watchlist" element={<WatchlistPage />} />
+        <Route path="/search" element={<SearchPage />} />
         <Route path="/playlists" element={<PlaylistsPage />} />
         <Route path="/playlist/:id" element={<PlaylistPage />} />
         {s.user.role === "admin" && <Route path="/settings" element={<SettingsPage />} />}
@@ -74,6 +93,7 @@ function Layout({ user }: { user: User }) {
   const signOut = async () => {
     await api.logout();
     qc.clear();
+    await forget();
     window.location.assign("/");
   };
   return (
@@ -179,7 +199,9 @@ function Layout({ user }: { user: User }) {
       <main className="content">
         {/* (Keyed by the page: each fades in, with animations on.) */}
         <div className="pf-page" key={location.pathname}>
-          <Outlet />
+          <Suspense fallback={<Loading />}>
+            <Outlet />
+          </Suspense>
         </div>
       </main>
     </div>

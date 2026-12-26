@@ -35,18 +35,18 @@ interface Server {
   saved: Record<string, unknown>[];
 }
 
-export async function serve(page: Page, opts: { layout?: "on" | "off"; watching?: boolean; backdrops?: (id: number) => string | null } = {}): Promise<Server> {
+export async function serve(page: Page, opts: { layout?: "on" | "off"; watching?: boolean; backdrops?: (id: number) => string | null; movies?: number; slow?: () => number } = {}): Promise<Server> {
   const server: Server = {
     prefs: { audio_language: null, subtitle_language: null, subtitle_mode: "forced", subtitle_size: "medium", quality: "original", autoplay_next: true, home: null },
     saved: [],
   };
   if (opts.layout) await page.addInitScript((v) => localStorage.setItem("playfish.tv", v), opts.layout);
   // The Android TV app's bridge (Preferences then offers "Change Playfish's address…").
-  await page.addInitScript(() => Object.assign(window, { PlayfishTV: { changeServer() {}, keepAwake() {} } }));
+  await page.addInitScript(() => Object.assign(window, { PlayfishTV: { changeServer() {}, keepAwake() {}, watchNext(items: string) { (window as unknown as { watchNextGot: unknown }).watchNextGot = JSON.parse(items); }, appVersion: () => "0.3.0", checkForUpdate() { (window as unknown as { checked: number }).checked = ((window as unknown as { checked?: number }).checked ?? 0) + 1; } } }));
   const answers: Record<string, unknown> = {
     "GET /status": { configured: true, user, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false },
     "GET /libraries": [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv")],
-    "GET /movies": Array.from({ length: 8 }, (_, i) => movie(i + 1, `Movie ${i + 1}`)),
+    "GET /movies": Array.from({ length: opts.movies ?? 8 }, (_, i) => movie(i + 1, `Movie ${String(i + 1).padStart(3, "0")}`)),
     "GET /series": Array.from({ length: 8 }, (_, i) => ({ ...series(i + 1, `Series ${i + 1}`), backdrop_url: opts.backdrops?.(i + 1) ?? null })),
     "GET /artists": [],
     "GET /progress": opts.watching
@@ -65,6 +65,9 @@ export async function serve(page: Page, opts: { layout?: "on" | "off"; watching?
     const req = route.request();
     const path = new URL(req.url()).pathname.replace(/^\/api/, "");
     const key = `${req.method()} ${path}`;
+    // (A slow server: everything but who's signed in takes this long to answer.)
+    const wait = key === "GET /status" ? 0 : (opts.slow?.() ?? 0);
+    if (wait) await new Promise((r) => setTimeout(r, wait));
     if (key === "GET /prefs") return route.fulfill({ json: server.prefs });
     if (key === "PUT /prefs") {
       server.prefs = req.postDataJSON();
@@ -75,7 +78,16 @@ export async function serve(page: Page, opts: { layout?: "on" | "off"; watching?
     // Pictures (a backdrop named …/missing… isn't there).
     if (key.startsWith("GET /art/")) return path.includes("missing") ? route.fulfill({ status: 404 }) : route.fulfill({ contentType: "image/png", body: PNG });
     const one = /^GET \/movies\/(\d+)$/.exec(key);
-    if (one) return route.fulfill({ json: movie(Number(one[1]), `Movie ${one[1]}`) });
+    if (one) return route.fulfill({ json: movie(Number(one[1]), `Movie ${one[1].padStart(3, "0")}`) });
+    // A series: two seasons of 6 episodes (each with a still), and specials.
+    const show = /^GET \/series\/(\d+)$/.exec(key);
+    if (show) {
+      const id = Number(show[1]);
+      const file = { path: "/x.mkv", size: 1, quality: { id: "1080p", name: "1080p", resolution: 1080, source: "web", rank: 1, kind: "video" }, imported_at: "2026-01-01T00:00:00Z" };
+      const ep = (season: number, n: number) => ({ id: season * 100 + n, series_id: id, season, episode: n, title: `Chapter ${season}.${n}`, air_date: "2020-01-01", overview: `What happens in ${season}.${n}.`, monitored: true, status: "downloaded", file, still_url: `/api/art/still-${season}-${n}.png` });
+      const seasons = [0, 1, 2].map((season) => ({ season, monitored: true, episodes: Array.from({ length: season ? 6 : 2 }, (_, i) => ep(season, i + 1)) }));
+      return route.fulfill({ json: { ...series(id, `Series ${id}`), seasons } });
+    }
     return route.fulfill({ status: 404, json: { error: `no fixture for ${key}` } });
   });
   return server;
@@ -136,9 +148,14 @@ for (const layout of ["on", "off"] as const) {
       const switches = await controls(page, 'input[type="checkbox"]');
       expect(switches.length).toBe(3);
 
-      // The end of the page, one press at a time: the switches, then the app's button.
+      // The end of the page, one press at a time: the switches, then the app's buttons (side by
+      // side: Down lands on one, Left or Right reaches the other).
       const down = await walk(page, "ArrowDown");
-      expect(down.slice(-4)).toEqual([...switches, expect.stringContaining("Change Playfish's address")]);
+      expect(down.slice(-4, -1)).toEqual(switches);
+      const buttons = ["button:Change Playfish's address…", "button:Check for updates"];
+      expect(buttons).toContain(down[down.length - 1]);
+      await page.keyboard.press(down[down.length - 1] === buttons[0] ? "ArrowRight" : "ArrowLeft");
+      expect(buttons.filter((b) => b !== down[down.length - 1])).toContain((await focused(page)).name);
       // And back up the same way.
       const up = await walk(page, "ArrowUp");
       expect(up.slice(1, 4)).toEqual([switches[2], switches[1], switches[0]]);
@@ -417,4 +434,157 @@ test("Home's banner always shows the focused card's backdrop, or none (never the
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await expectBanner("Series 5", []);
+});
+
+test("a long library: Down goes all the way to its last film, building only the cards near the screen", async ({ page }) => {
+  await serve(page, { layout: "on", movies: 300 });
+  await page.goto("/library/movies");
+  await page.locator(".poster-grid .media-card").first().waitFor();
+  await page.locator(".poster-grid .media-card").first().focus();
+  const built = () => page.locator(".poster-grid .media-card").count();
+  expect(await built()).toBeLessThan(120);
+  let last = "";
+  for (let i = 0; i < 120; i++) {
+    await page.keyboard.press("ArrowDown");
+    const now = (await focused(page)).name;
+    if (now === last) break;
+    last = now;
+  }
+  // (Sorted by title: the last row's first film, the bottom of the page.)
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement).closest(".poster-grid") !== null)).toBe(true);
+  const href = await page.evaluate(() => document.activeElement?.getAttribute("href"));
+  const lastRow = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll<HTMLElement>(".poster-grid .media-card")];
+    const bottom = Math.max(...cards.map((c) => c.getBoundingClientRect().top));
+    return cards.filter((c) => Math.abs(c.getBoundingClientRect().top - bottom) < 2).map((c) => c.getAttribute("href"));
+  });
+  expect(lastRow).toContain(href);
+  expect(lastRow).toContain("/movie/300");
+  // (Pressed faster than the page glides, it builds the rows in between until it catches up.)
+  await expect.poll(built).toBeLessThan(120);
+  // And Up all the way back to the first row.
+  for (let i = 0; i < 120; i++) {
+    await page.keyboard.press("ArrowUp");
+    if (await page.evaluate(() => document.activeElement?.getAttribute("href") === "/movie/1")) break;
+    if (!(await page.evaluate(() => !!document.activeElement?.closest(".poster-grid")))) break;
+  }
+  expect(await page.evaluate(() => document.activeElement?.getAttribute("href"))).toMatch(/^\/movie\/\d$/);
+});
+
+test("a long library: Back from a film far down it is back on that film's card", async ({ page }) => {
+  await serve(page, { layout: "on", movies: 300 });
+  await page.goto("/library/movies");
+  await page.locator(".poster-grid .media-card").first().waitFor();
+  await page.locator(".poster-grid .media-card").first().focus();
+  for (let i = 0; i < 25; i++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  const href = await page.evaluate(() => document.activeElement?.getAttribute("href"));
+  expect(Number(href?.split("/").pop())).toBeGreaterThan(100);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => new URL(page.url()).pathname).toBe(href);
+  await page.evaluate(() => (window as unknown as { playfishBack: () => boolean }).playfishBack());
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/library/movies");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("href"))).toBe(href);
+  // On the screen, not just focused somewhere off it.
+  const r = await page.evaluate(() => (document.activeElement as HTMLElement).getBoundingClientRect().toJSON());
+  expect(r.top).toBeGreaterThanOrEqual(0);
+  expect(r.bottom).toBeLessThanOrEqual(540);
+});
+
+test("Home appears at once on the next start, from what it showed last time, while the server answers", async ({ page }) => {
+  let slow = 0;
+  await serve(page, { layout: "on", slow: () => slow });
+  await page.goto("/");
+  await page.locator(".pf-home .media-card").first().waitFor();
+  await page.waitForTimeout(3500); // (kept a few seconds after it's fetched)
+  slow = 4000;
+  await page.reload();
+  await page.locator(".pf-home .media-card").first().waitFor({ timeout: 2500 });
+  await expect(page.locator(".pf-banner h1")).toHaveText("Movie 008");
+});
+
+test("forgetting (as signing out does) clears what was kept on this device", async ({ page }) => {
+  await serve(page, { layout: "on" });
+  await page.goto("/");
+  await page.locator(".pf-home .media-card").first().waitFor();
+  await page.waitForTimeout(3500);
+  const kept = () => page.evaluate(() => new Promise<number>((res) => {
+    const r = indexedDB.open("playfish", 1);
+    r.onsuccess = () => { const c = r.result.transaction("kept").objectStore("kept").count(); c.onsuccess = () => res(c.result); };
+  }));
+  expect(await kept()).toBe(1);
+  await page.route("**/api/auth/logout", (r) => r.fulfill({ status: 204 }));
+  await page.evaluate(async () => (await import("/keep.ts")).forget());
+  expect(await kept()).toBe(0);
+});
+
+test("a series' page on a TV: starts on Play, Down to the episodes, OK on a season shows its episodes", async ({ page }) => {
+  await serve(page, { layout: "on" });
+  await page.goto("/series/3");
+  await page.locator(".pf-detail-tv .btn-primary").waitFor();
+  await expect.poll(async () => (await focused(page)).name).toMatch(/Play S01E01/);
+  // Down: past the buttons to the season tabs, then the episodes.
+  for (let i = 0; i < 4 && !(await page.evaluate(() => document.activeElement?.classList.contains("pf-season-tab"))); i++) await page.keyboard.press("ArrowDown");
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("pf-season-tab"))).toBe(true);
+  await page.keyboard.press("ArrowDown");
+  expect(await page.evaluate(() => document.activeElement?.closest(".pf-tv-seasons .shelf") !== null)).toBe(true);
+  await expect(page.locator(".pf-ep-about")).toContainText("Chapter 1.1");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".pf-ep-about")).toContainText("Chapter 1.2");
+  // Right goes along the episodes to the last, and stops.
+  const along = await walk(page, "ArrowRight");
+  expect(along[along.length - 1]).toContain("S01E06");
+  // Up to the tabs, onto Season 2, OK: its episodes.
+  await page.keyboard.press("ArrowUp");
+  await page.locator(".pf-season-tab", { hasText: "Season 2" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".pf-tv-seasons .shelf-head h2")).toContainText("Season 2");
+  await expect(page.locator(".pf-tv-seasons .media-card").first()).toContainText("S02E01");
+  await expect(page.locator(".pf-tv-seasons .media-card img").first()).toHaveAttribute("src", /still-2-1/);
+});
+
+test("an episode on a series' page: holding OK opens its menu, a press plays it", async ({ page }) => {
+  await serve(page, { layout: "on" });
+  await page.goto("/series/3");
+  await page.locator(".pf-tv-seasons .media-card").first().waitFor();
+  await page.locator(".pf-tv-seasons .media-card").first().focus();
+  await page.keyboard.down("Enter");
+  await page.waitForTimeout(600);
+  await page.keyboard.up("Enter");
+  await expect(page.locator(".pf-pop-menu")).toContainText("Mark watched");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".pf-pop-menu")).toHaveCount(0);
+  await page.locator(".pf-tv-seasons .media-card").first().focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/play/episode/101");
+});
+
+test("Home hands Continue watching to the TV app, for the TV's home screen", async ({ page }) => {
+  await serve(page, { layout: "on", watching: true });
+  await page.goto("/");
+  await page.locator(".pf-wide").first().waitFor();
+  const got = await page.waitForFunction(() => (window as unknown as { watchNextGot?: unknown[] }).watchNextGot).then((h) => h.jsonValue());
+  expect(got).toHaveLength(3);
+  expect(got[0]).toMatchObject({ id: "movie:1", kind: "movie", title: "Movie 1", path: "/play/movie/1", position: 600, duration: 6000, next: false });
+});
+
+test("searching (as voice search opens it): films and series by title, accents or not", async ({ page }) => {
+  await serve(page, { layout: "on" });
+  await page.goto("/search?q=movie%20003");
+  await expect(page.locator(".poster-grid .media-card")).toHaveCount(1);
+  await expect(page.locator(".poster-grid .media-card")).toHaveAttribute("href", "/movie/3");
+  await page.goto("/search?q=S%C3%A9ries%202");
+  await expect(page.locator(".poster-grid .media-card")).toHaveAttribute("href", "/series/2");
+  await page.goto("/search?q=nothing-like-this");
+  await expect(page.getByText("Nothing called")).toBeVisible();
+});
+
+test("Preferences in the TV app: its version, and Check for updates asks the app", async ({ page }) => {
+  await serve(page, { layout: "on" });
+  await page.goto("/preferences");
+  await expect(page.getByText("Playfish for Android TV 0.3.0")).toBeVisible();
+  const button = page.getByRole("button", { name: "Check for updates" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { checked?: number }).checked)).toBe(1);
 });

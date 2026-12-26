@@ -109,10 +109,18 @@ export default function PreferencesPage() {
         <Toggle checked={tvMode()} onChange={(on) => setTvMode(on)} label="TV layout: bigger, for watching from across the room" />
         <Toggle checked={motion} onChange={(on) => (setMotion(on), setMotionState(on))} label="Animations: things glide and fade as you move around (turn off if the TV feels slow)" />
         {androidTvApp() && (
-          <button className="btn" onClick={() => bridge()?.changeServer()}>
-            Change Playfish's address…
-          </button>
+          <div className="pf-device-buttons">
+            <button className="btn" onClick={() => bridge()?.changeServer()}>
+              Change Playfish's address…
+            </button>
+            {bridge()?.checkForUpdate && (
+              <button className="btn" onClick={() => bridge()?.checkForUpdate?.()}>
+                Check for updates
+              </button>
+            )}
+          </div>
         )}
+        {bridge()?.appVersion && <p className="muted small">Playfish for Android TV {bridge()?.appVersion?.()}</p>}
       </section>
       {error && <div className="form-error">{error}</div>}
     </div>

@@ -12,6 +12,14 @@ val signing = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// The app's version: "major.minor.patch", one place. The release's tag is playfish-tv-<version>,
+// and the number Android compares (versionCode) follows from it.
+val playfishVersion = "0.3.0"
+val playfishVersionCode = playfishVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
+// The public GitHub repository ("owner/name") whose releases the app updates itself from;
+// empty: no updates. Set in gradle.properties (playfishUpdateRepo).
+val updateRepo = (findProperty("playfishUpdateRepo") as String?).orEmpty()
+
 android {
     namespace = "org.playfish.tv"
     compileSdk = 34
@@ -20,8 +28,9 @@ android {
         applicationId = "org.playfish.tv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = playfishVersionCode
+        versionName = playfishVersion
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     signingConfigs {
@@ -40,6 +49,10 @@ android {
             isMinifyEnabled = false
             signingConfig = if (signing.isNotEmpty()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

@@ -52,6 +52,7 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         .nest("/api", api::router())
         .fallback(static_files::serve)
+        .layer(compression())
         .layer(tower_http::trace::TraceLayer::new_for_http())
         .with_state(state);
 
@@ -66,4 +67,19 @@ async fn main() -> anyhow::Result<()> {
         })
         .await?;
     Ok(())
+}
+
+/// Compresses the web app and the API's answers (the film list is most of a megabyte as it
+/// comes), not pictures, video or sound: they're compressed already, and video is fetched in
+/// ranges for seeking.
+fn compression() -> tower_http::compression::CompressionLayer<impl tower_http::compression::Predicate> {
+    use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
+    tower_http::compression::CompressionLayer::new().compress_when(
+        DefaultPredicate::new()
+            .and(NotForContentType::const_new("video/"))
+            .and(NotForContentType::const_new("audio/"))
+            .and(NotForContentType::const_new("application/octet-stream"))
+            // (A library file, whatever its type: served for seeking, in ranges.)
+            .and(|_: axum::http::StatusCode, _: axum::http::Version, h: &axum::http::HeaderMap, _: &axum::http::Extensions| !h.contains_key(axum::http::header::ACCEPT_RANGES)),
+    )
 }

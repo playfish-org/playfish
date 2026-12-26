@@ -4,14 +4,8 @@ import { Badge, Button, EmptyState, ErrorState, Loading, Modal, PageHeader, Post
 import { errorMessage, formatRelative } from "../src/lib/format";
 import { api, QUALITIES, type Access, type Person, type Transcoder } from "./api";
 import { playable } from "./shared";
-import { clock } from "./shared";
+import { clock, LEVELS } from "./shared";
 
-export const LEVELS: [Access["max_level"], string, string][] = [
-  [4, "Everything", "No age limit"],
-  [3, "Teens", "Up to PG-13 / TV-14 (ages up to 15)"],
-  [2, "Older kids", "Up to PG / TV-PG (ages up to 11)"],
-  [1, "Little kids", "G, TV-Y and TV-G only (ages up to 6)"],
-];
 
 const qualityLabel = (q: string) => QUALITIES.find(([v]) => v === q)?.[1] ?? q;
 

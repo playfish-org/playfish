@@ -451,6 +451,7 @@ mod tests {
             monitored: true,
             status: blofish_model::EpisodeStatus::Downloaded,
             file: Some(blofish_model::MediaFile { path: String::new(), size: 0, quality: blofish_model::Quality { id: String::new(), name: String::new(), resolution: 0, source: String::new(), rank: 0, kind: blofish_model::QualityKind::Video }, imported_at: String::new() }),
+            still_url: None,
         }
     }
 

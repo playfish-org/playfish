@@ -58,6 +58,11 @@ export function glide(t: Target, axis: Axis, to: number, ms = 260, now = false) 
   frames[axis] = requestAnimationFrame(step);
 }
 
+/** Whether `t` is gliding along `axis` now. */
+export function gliding(t: Target, axis: Axis): boolean {
+  return running.get(t)?.[axis] !== undefined;
+}
+
 const scrolls = (overflow: string) => overflow === "auto" || overflow === "scroll";
 
 /**
