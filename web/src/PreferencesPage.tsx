@@ -10,6 +10,7 @@ import { ErrorState, Loading, PageHeader, Toggle } from "@libfish/web/components
 import { errorMessage } from "@libfish/web/lib/format";
 import { api, QUALITIES, type Prefs, type SubtitleMode } from "./api";
 import { androidTvApp, bridge, setTvMode, tvMode } from "./tv";
+import { openAbout } from "./About";
 import { motionOn, setMotion } from "./motion";
 
 /** Languages to choose from (ISO 639-2 codes, as Playfish reads them from files). */
@@ -114,19 +115,16 @@ export default function PreferencesPage() {
         <h3>This device</h3>
         <Toggle checked={tvMode()} onChange={(on) => setTvMode(on)} label="TV layout: bigger, for watching from across the room" />
         <Toggle checked={motion} onChange={(on) => (setMotion(on), setMotionState(on))} label="Animations: things glide and fade as you move around (turn off if the TV feels slow)" />
-        {androidTvApp() && (
-          <div className="pf-device-buttons">
+        <div className="pf-device-buttons">
+          {androidTvApp() && (
             <button className="btn" onClick={() => bridge()?.changeServer()}>
               Change Playfish's address…
             </button>
-            {bridge()?.checkForUpdate && (
-              <button className="btn" onClick={() => bridge()?.checkForUpdate?.()}>
-                Check for updates
-              </button>
-            )}
-          </div>
-        )}
-        {bridge()?.appVersion && <p className="muted small">Playfish for Android TV {bridge()?.appVersion?.()}</p>}
+          )}
+          <button className="btn" onClick={openAbout}>
+            About Playfish
+          </button>
+        </div>
       </section>
       {error && <div className="form-error">{error}</div>}
     </div>

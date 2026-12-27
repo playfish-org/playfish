@@ -66,11 +66,13 @@ Inside the emulator, the computer running Playfish is at `10.0.2.2`, so the addr
 ## Updates
 
 The app updates itself from the releases of its public GitHub repository (`playfishUpdateRepo`
-in `gradle.properties`, "owner/name"; empty, it doesn't look). Once a day, when Playfish comes to
-the front (never over a video), it looks for a release tagged `playfish-tv-<version>` with an
-`.apk` attached and newer than itself, and offers it: **Update** downloads it and hands it to
-Android's installer, **Later** asks again the next day. Preferences → This device shows the
-version and has **Check for updates**.
+in `gradle.properties`, "owner/name"; empty, it doesn't look): a release tagged
+`playfish-tv-<version>` with an `.apk` attached, newer than itself. Playfish looks when it starts
+and when it comes back to the front (at most every half hour, never over a video), while it loads
+as usual, and asks: **Update** downloads it and hands it to Android's installer; **No thanks**
+isn't asked about that version at start-up again (a newer one asks). **About Playfish** (in
+Preferences, and the profile menu) shows the versions and offers an update whenever there is one.
+(The looking is the web app's; the app before 0.4.0 looked once a day itself.)
 
 The first update asks for Playfish to be allowed to install apps (Android's "Install unknown
 apps"), once. Android installs an update only if it's signed with the same key as the installed

@@ -20,7 +20,7 @@ val signing = Properties().apply {
 
 // The app's version: "major.minor.patch", one place. The release's tag is playfish-tv-<version>,
 // and the number Android compares (versionCode) follows from it.
-val playfishVersion = "0.3.0"
+val playfishVersion = "0.4.0"
 val playfishVersionCode = playfishVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
 // The public GitHub repository ("owner/name") whose releases the app updates itself from;
 // empty: no updates. Set in gradle.properties (playfishUpdateRepo).

@@ -41,15 +41,29 @@ interface Server {
   saved: Record<string, unknown>[];
 }
 
-export async function serve(page: Page, opts: { layout?: "on" | "off"; watching?: boolean; backdrops?: (id: number) => string | null; movies?: number; slow?: () => number } = {}): Promise<Server> {
+export async function serve(
+  page: Page,
+  opts: {
+    layout?: "on" | "off";
+    watching?: boolean;
+    backdrops?: (id: number) => string | null;
+    movies?: number;
+    slow?: () => number;
+    /** The server's build (/api/about): the page's is "test-build" (playwright.config.ts). */
+    build?: string;
+    /** The Android TV app's releases on GitHub (none: nothing is asked of GitHub itself). */
+    releases?: { tag_name: string; draft?: boolean; prerelease?: boolean; body?: string; assets: { name: string }[] }[];
+  } = {},
+): Promise<Server> {
   const server: Server = {
     prefs: { audio_language: null, subtitle_language: null, subtitle_mode: "forced", subtitle_size: "medium", quality: "original", autoplay_next: true, home: null },
     saved: [],
   };
   if (opts.layout) await page.addInitScript((v) => localStorage.setItem("playfish.tv", v), opts.layout);
   // The Android TV app's bridge (Preferences then offers "Change Playfish's address…").
-  await page.addInitScript(() => Object.assign(window, { PlayfishTV: { changeServer() {}, keepAwake() {}, watchNext(items: string) { (window as unknown as { watchNextGot: unknown }).watchNextGot = JSON.parse(items); }, appVersion: () => "0.3.0", checkForUpdate() { (window as unknown as { checked: number }).checked = ((window as unknown as { checked?: number }).checked ?? 0) + 1; } } }));
+  await page.addInitScript(() => Object.assign(window, { PlayfishTV: { changeServer() {}, keepAwake() {}, watchNext(items: string) { (window as unknown as { watchNextGot: unknown }).watchNextGot = JSON.parse(items); }, appVersion: () => "0.3.0", installUpdate() { (window as unknown as { installed: number }).installed = ((window as unknown as { installed?: number }).installed ?? 0) + 1; }, checkForUpdate() { (window as unknown as { checked: number }).checked = ((window as unknown as { checked?: number }).checked ?? 0) + 1; } } }));
   const answers: Record<string, unknown> = {
+    "GET /about": { name: "Playfish", version: "0.1.0", build: opts.build ?? "test-build" },
     "GET /status": { configured: true, user, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false },
     "GET /libraries": [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv")],
     "GET /movies": Array.from({ length: opts.movies ?? 8 }, (_, i) => movie(i + 1, `Movie ${String(i + 1).padStart(3, "0")}`)),
@@ -66,6 +80,9 @@ export async function serve(page: Page, opts: { layout?: "on" | "off"; watching?
     "GET /settings/gpu": { mode: "auto", device: null, found: [], tested_at: "2026-01-01T00:00:00Z", devices: [], active: null, active_label: "CPU" },
     "GET /admin/transcoder": { max_conversions: 0, preset: "fast", crf: 21, ahead_minutes: 3, previews: true, markers: true },
   };
+  await page.route("https://api.github.com/**", (route) =>
+    route.fulfill({ json: (opts.releases ?? []).map((r) => ({ draft: false, prerelease: false, body: "", ...r })), headers: { "access-control-allow-origin": "*" } }),
+  );
   // (Only Playfish's API: the dev server's own modules include paths like /src/api/types.ts.)
   await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
     const req = route.request();
@@ -158,7 +175,7 @@ for (const layout of ["on", "off"] as const) {
       // side: Down lands on one, Left or Right reaches the other).
       const down = await walk(page, "ArrowDown");
       expect(down.slice(-4, -1)).toEqual(switches);
-      const buttons = ["button:Change Playfish's address…", "button:Check for updates"];
+      const buttons = ["button:Change Playfish's address…", "button:About Playfish"];
       expect(buttons).toContain(down[down.length - 1]);
       await page.keyboard.press(down[down.length - 1] === buttons[0] ? "ArrowRight" : "ArrowLeft");
       expect(buttons.filter((b) => b !== down[down.length - 1])).toContain((await focused(page)).name);
@@ -585,12 +602,115 @@ test("searching (as voice search opens it): films and series by title, accents o
   await expect(page.getByText("Nothing called")).toBeVisible();
 });
 
-test("Preferences in the TV app: its version, and Check for updates asks the app", async ({ page }) => {
+test("About from Preferences with the remote: the versions, up to date, and Back closes it", async ({ page }) => {
   await serve(page, { layout: "on" });
   await page.goto("/preferences");
-  await expect(page.getByText("Playfish for Android TV 0.3.0")).toBeVisible();
-  const button = page.getByRole("button", { name: "Check for updates" });
-  await button.focus();
+  const open = page.getByRole("button", { name: "About Playfish" });
+  await open.focus();
   await page.keyboard.press("Enter");
-  await expect.poll(() => page.evaluate(() => (window as unknown as { checked?: number }).checked)).toBe(1);
+  const about = page.getByRole("dialog", { name: "Playfish" });
+  await expect(about).toBeVisible();
+  await expect(about.getByText("Version 0.1.0")).toBeVisible();
+  await expect(about.getByText("Android TV app 0.3.0")).toBeVisible();
+  await expect(about.getByRole("status")).toHaveText(/Up to date/);
+  await expect(about.getByRole("button", { name: "Update" })).toHaveCount(0);
+  await expect(about.getByRole("button", { name: "Close" })).toBeFocused();
+  // The arrows stay inside it.
+  for (const key of ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]) {
+    await page.keyboard.press(key);
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".about"))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(about).toHaveCount(0);
+  await expect(open).toBeFocused();
+});
+
+test("About in the TV app with a newer app on GitHub: UPDATE has the app install it", async ({ page }) => {
+  // (Declined at start-up before: About still offers it.)
+  await page.addInitScript(() => localStorage.setItem("fish.update.skipped", JSON.stringify(["tv:0.4.0"])));
+  await serve(page, {
+    layout: "on",
+    releases: [
+      { tag_name: "playfish-tv-0.3.0", assets: [{ name: "playfish-tv-0.3.0.apk" }] },
+      { tag_name: "playfish-tv-0.5.0", body: "Not ready.", prerelease: true, assets: [{ name: "playfish-tv-0.5.0.apk" }] },
+      { tag_name: "playfish-tv-0.4.0", body: "A new About screen.", assets: [{ name: "playfish-tv-0.4.0.apk" }] },
+      { tag_name: "playfish-tv-0.4.1", body: "No APK yet.", assets: [] },
+    ],
+  });
+  await page.goto("/preferences");
+  await page.getByRole("button", { name: "About Playfish" }).click();
+  const about = page.getByRole("dialog", { name: "Playfish" });
+  await expect(about.getByRole("status")).toContainText("Playfish for Android TV 0.4.0 is available");
+  await expect(about.getByRole("status")).toContainText("A new About screen.");
+  const update = about.getByRole("button", { name: "Update" });
+  await expect(update).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { installed?: number }).installed)).toBe(1);
+  await expect(about).toHaveCount(0);
+});
+
+test("About from the profile menu, with a newer Playfish on the server: UPDATE reloads", async ({ page }) => {
+  // (Declined at start-up before: About still offers it.)
+  await page.addInitScript(() => localStorage.setItem("fish.update.skipped", JSON.stringify(["web:a-newer-build"])));
+  await serve(page, { layout: "off", build: "a-newer-build" });
+  await page.goto("/watchlist");
+  await page.locator(".pf-whoami").first().click();
+  await page.getByRole("button", { name: "About Playfish" }).click();
+  const about = page.getByRole("dialog", { name: "Playfish" });
+  await expect(about.getByRole("status")).toContainText("A newer build of Playfish is ready");
+  await page.evaluate(() => ((window as unknown as { beforeReload: boolean }).beforeReload = true));
+  await about.getByRole("button", { name: "Update" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false)).toBe(false);
+  await expect(page).toHaveURL(/\/watchlist$/);
+});
+
+test("At start-up, a newer TV app asks once; No thanks isn't asked again at start-up, About still offers it", async ({ page }) => {
+  await serve(page, { layout: "on", releases: [{ tag_name: "playfish-tv-0.4.0", body: "A new About screen.", assets: [{ name: "playfish-tv-0.4.0.apk" }] }] });
+  await page.goto("/");
+  // Home loads as usual; the question comes once the look (in the background) has found it.
+  await expect(page.locator(".pf-home-tv")).toBeVisible();
+  const ask = page.getByRole("dialog", { name: "Playfish" });
+  await expect(ask.getByRole("status")).toContainText("Playfish for Android TV 0.4.0 is available");
+  await expect(ask.getByRole("button", { name: "Update" })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(ask.getByRole("button", { name: "No thanks" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(ask).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("fish.update.skipped"))).toBe('["tv:0.4.0"]');
+  // Started again: not asked.
+  await page.reload();
+  await expect(page.locator(".pf-home-tv")).toBeVisible();
+  await page.waitForTimeout(2500);
+  await expect(page.locator(".about")).toHaveCount(0);
+  // About still offers it.
+  await page.evaluate(() => window.dispatchEvent(new Event("playfish-about")));
+  await expect(page.getByRole("dialog", { name: "Playfish" }).getByRole("button", { name: "Update" })).toBeVisible();
+});
+
+test("At start-up, a newer TV app: Update has the app install it, and isn't asked again", async ({ page }) => {
+  await serve(page, { layout: "on", releases: [{ tag_name: "playfish-tv-0.4.0", assets: [{ name: "playfish-tv-0.4.0.apk" }] }] });
+  await page.goto("/preferences");
+  const ask = page.getByRole("dialog", { name: "Playfish" });
+  await expect(ask.getByRole("button", { name: "Update" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { installed?: number }).installed)).toBe(1);
+  await expect(ask).toHaveCount(0);
+});
+
+test("At start-up, a newer Playfish on the server asks too; Back declines it", async ({ page }) => {
+  await serve(page, { layout: "off", build: "a-newer-build" });
+  await page.goto("/watchlist");
+  const ask = page.getByRole("dialog", { name: "Playfish" });
+  await expect(ask.getByRole("status")).toContainText("A newer build of Playfish is ready");
+  await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("fish.update.skipped"))).toBe('["web:a-newer-build"]');
+});
+
+test("At start-up with nothing newer: no question", async ({ page }) => {
+  await serve(page, { layout: "on", releases: [{ tag_name: "playfish-tv-0.3.0", assets: [{ name: "playfish-tv-0.3.0.apk" }] }] });
+  await page.goto("/");
+  await expect(page.locator(".pf-home-tv")).toBeVisible();
+  await page.waitForTimeout(2500);
+  await expect(page.locator(".about")).toHaveCount(0);
 });

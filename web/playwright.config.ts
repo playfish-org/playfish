@@ -25,5 +25,7 @@ export default defineConfig({
     command: "npm run dev -- --strictPort",
     url: "http://localhost:5174",
     reuseExistingServer: true,
+    // The page's build, for the About (a server with another one has a newer Playfish).
+    env: { FISH_BUILD: "test-build" },
   },
 });

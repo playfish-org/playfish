@@ -14,6 +14,9 @@ WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+# The version (from Cargo.toml) and the build (from the deploy), for the About.
+COPY Cargo.toml /app/Cargo.toml
+ARG FISH_BUILD=dev
 RUN npm run build
 
 # Playfish's own ffmpeg: only what playing a library needs, like Jellyfin's build. All of
@@ -63,6 +66,8 @@ RUN curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSI
  && strip /opt/ffmpeg/bin/* /opt/ffmpeg/lib/*.so.*
 
 FROM rust:1-trixie AS build
+# The build (from the deploy): /api/about reports it.
+ARG FISH_BUILD=dev
 WORKDIR /src
 COPY . .
 COPY --from=web /app/web/dist web/dist

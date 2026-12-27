@@ -24,6 +24,7 @@ import { Avatar, ProfilePicker, ProfilesPage } from "./Profiles";
 import { Popover } from "./actions";
 import { PlayfishMark, playable, STATUS_KEY } from "./shared";
 import { bringBack, forget } from "./keep";
+import About, { LaunchUpdate, openAbout, useAboutOpen } from "./About";
 
 // The admin's pages, fetched when first opened (most people never do).
 const SettingsPage = lazy(() => import("./SettingsPage"));
@@ -91,6 +92,7 @@ const KIND_ICON: Record<string, ReactNode> = { movie: Icons.movies, tv: Icons.tv
 
 function Layout({ user }: { user: User }) {
   const [open, setOpen] = useState(false);
+  const [about, closeAbout] = useAboutOpen();
   const qc = useQueryClient();
   const location = useLocation();
   // Asked again every few seconds while empty (Playfish may still be loading the library).
@@ -196,6 +198,14 @@ function Layout({ user }: { user: User }) {
                     Manage profiles
                   </NavLink>
                 )}
+                <button
+                  onClick={() => {
+                    close();
+                    openAbout();
+                  }}
+                >
+                  About Playfish
+                </button>
                 <button onClick={() => void signOut()}>Sign out</button>
               </>
             )}
@@ -210,6 +220,7 @@ function Layout({ user }: { user: User }) {
           </Suspense>
         </div>
       </main>
+      {about ? <About onClose={closeAbout} /> : <LaunchUpdate paused={location.pathname.startsWith("/play/")} />}
     </div>
   );
 }

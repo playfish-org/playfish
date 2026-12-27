@@ -28,6 +28,7 @@ const SESSION_DAYS: i64 = 30;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/status", get(status))
+        .route("/about", get(about))
         .route("/setup", post(setup))
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))
@@ -179,6 +180,19 @@ async fn session_cookie(state: &AppState, u: &BlofishUser) -> AppResult<Cookie<'
         .execute(&state.db)
         .await?;
     Ok(Cookie::build((COOKIE, token)).path("/").http_only(true).same_site(SameSite::Lax).max_age(cookie::time::Duration::days(SESSION_DAYS)).build())
+}
+
+/// What's running, for the web app's About: the version, and the build (set by the deploy as
+/// FISH_BUILD), which the page compares with its own to see that a newer Playfish is here.
+#[derive(Serialize)]
+struct About {
+    name: &'static str,
+    version: &'static str,
+    build: &'static str,
+}
+
+async fn about() -> Json<About> {
+    Json(About { name: "Playfish", version: env!("CARGO_PKG_VERSION"), build: option_env!("FISH_BUILD").unwrap_or("dev") })
 }
 
 #[derive(Serialize)]

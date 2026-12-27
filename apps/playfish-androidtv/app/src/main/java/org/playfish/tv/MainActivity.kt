@@ -231,6 +231,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun checkForUpdate() = runOnUiThread { updater.check(quiet = false) }
 
+        /** About → UPDATE: downloads the newest release and hands it to Android's installer. */
+        @JavascriptInterface
+        fun installUpdate() = runOnUiThread { updater.installNow() }
+
         /** Continue watching and Next up, for the TV's home screen (a JSON list, watchNext.ts). */
         @JavascriptInterface
         fun watchNext(items: String) {

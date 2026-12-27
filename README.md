@@ -41,6 +41,17 @@ To convert video on a GPU, start it with `docker-compose.gpu-nvidia.yml` or
 The TV apps: [apps/playfish-androidtv](apps/playfish-androidtv/README.md) (Android TV, Google TV)
 and [apps/playfish-tvos](apps/playfish-tvos/README.md) (Apple TV).
 
+## Deploy to Unraid
+
+```sh
+echo root@<server> > deploy/unraid/host   # once (git-ignored)
+deploy/unraid/deploy.sh
+```
+
+It runs the browser tests (`--skip-tests` skips them), sends this working tree to the server,
+builds the image there and recreates the container from its Unraid template. See
+[libfish/deploy/unraid](libfish/deploy/unraid/README.md).
+
 ## Develop
 
 ```sh
@@ -68,6 +79,7 @@ apps/playfish-androidtv  the Android TV and Google TV app
 apps/playfish-tvos       the Apple TV app
 web/src                  the web app (React + TypeScript)
 web/tests                browser tests with a TV remote
+deploy/unraid            deploying to an Unraid server
 libfish/                 submodule: the code shared with Blofish (data model, Blofish's API client,
                          picture cache, shared web pieces)
 ```

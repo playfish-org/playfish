@@ -27,9 +27,10 @@ import org.json.JSONArray
 import kotlin.concurrent.thread
 
 /**
- * Updates from the app's public GitHub repository (BuildConfig.UPDATE_REPO): once a day it looks
- * for a release tagged playfish-tv-<version> with an .apk attached, newer than this one, and
- * offers it ("Update" / "Later"). Update downloads it and hands it to Android's installer.
+ * Updates from the app's public GitHub repository (BuildConfig.UPDATE_REPO): a release tagged
+ * playfish-tv-<version> with an .apk attached, newer than this one. The web app looks at start-up
+ * and asks (About and its start-up popup); its UPDATE calls installNow(), which looks again here
+ * and downloads it and hands it to Android's installer.
  *
  * Android only installs an update signed with the same key as the app already installed, and the
  * download is checked to be this app at a higher version before it's offered to the installer.
@@ -46,17 +47,15 @@ class Updater(private val activity: Activity, private val busy: () -> Boolean) {
 
     val enabled get() = repo.isNotEmpty()
 
-    /** At start and on coming back: look, if it hasn't today (and not while something plays). */
+    /**
+     * At start and on coming back: carries on an update that was waiting for "Install unknown
+     * apps" to be allowed. (Looking for updates at start-up is the web app's now: it asks with
+     * its own popup, and remembers an update declined there; this app before 0.4.0 looked daily.)
+     */
     fun daily() {
-        val r = waiting
-        if (r != null) {
-            waiting = null
-            if (mayInstall()) download(r)
-            return
-        }
-        if (!enabled || busy()) return
-        if (System.currentTimeMillis() - prefs.getLong(CHECKED, 0) < DAY) return
-        check(quiet = true)
+        val r = waiting ?: return
+        waiting = null
+        if (mayInstall()) download(r)
     }
 
     /** Looks now; `quiet`: say nothing unless there's an update (else also "up to date"/errors). */
@@ -82,6 +81,27 @@ class Updater(private val activity: Activity, private val busy: () -> Boolean) {
                     prefs.edit().putLong(CHECKED, System.currentTimeMillis()).apply()
                     if (!quiet) say("Updates", "Playfish is up to date (version ${BuildConfig.VERSION_NAME}).")
                 }
+            }
+        }
+    }
+
+    /**
+     * The web app's About → UPDATE: looks again (its own repository only, whatever the page saw)
+     * and installs the newest release straight away (the About already asked), else says why not.
+     */
+    fun installNow() {
+        if (!enabled) return say("Updates", "This build of Playfish doesn't look for updates.")
+        thread {
+            val found = try {
+                newest()
+            } catch (e: Exception) {
+                activity.runOnUiThread { say("Updates", "Couldn't look for updates: ${e.message ?: e.javaClass.simpleName}") }
+                return@thread
+            }
+            activity.runOnUiThread {
+                prefs.edit().putLong(CHECKED, System.currentTimeMillis()).apply()
+                if (found != null && found.code > BuildConfig.VERSION_CODE) install(found)
+                else say("Updates", "Playfish is up to date (version ${BuildConfig.VERSION_NAME}).")
             }
         }
     }
@@ -247,7 +267,6 @@ class Updater(private val activity: Activity, private val busy: () -> Boolean) {
     companion object {
         private const val TAG = "playfish-tv-"
         private const val CHECKED = "updateChecked"
-        private const val DAY = 24 * 60 * 60 * 1000L
         private const val INSTALLED = "org.playfish.tv.UPDATE_INSTALLED"
 
         /** "0.3.0" → 300 (as build.gradle.kts makes versionCode); null if it isn't one. */

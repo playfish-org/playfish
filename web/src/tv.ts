@@ -159,6 +159,8 @@ interface Bridge {
   /** The app's version, and looking for an update now (the app's 0.3.0 on). */
   appVersion?(): string;
   checkForUpdate?(): void;
+  /** About → UPDATE: downloads the newest release and hands it to Android's installer (0.4.0 on). */
+  installUpdate?(): void;
 }
 export function bridge(): Bridge | null {
   return (window as unknown as { PlayfishTV?: Bridge }).PlayfishTV ?? null;
@@ -378,8 +380,10 @@ function startRemote() {
           return;
         }
         const next = active && active !== document.body ? nearest(active, dir) : first();
-        // Left with nothing further left on the page: into the menu.
-        if (dir === "left" && !next && !inMenu(active) && openMenu()) {
+        // Left with nothing further left on the page: into the menu (not from a dialog or menu,
+        // which keeps the focus until it's closed).
+        const open = !!document.querySelector(MENUS);
+        if (dir === "left" && !next && !open && !inMenu(active) && openMenu()) {
           e.preventDefault();
           return;
         }
@@ -389,7 +393,7 @@ function startRemote() {
         // page, Up and Down scroll a little instead, so a long page can still be read.
         if (!next) {
           e.preventDefault();
-          if (!inMenu(active) && (dir === "up" || dir === "down") && !document.querySelector(".pf-home-tv") && !gliding(window, "y")) glide(window, "y", Math.max(0, window.scrollY + (dir === "down" ? 1 : -1) * window.innerHeight * 0.4));
+          if (!open && !inMenu(active) && (dir === "up" || dir === "down") && !document.querySelector(".pf-home-tv") && !gliding(window, "y")) glide(window, "y", Math.max(0, window.scrollY + (dir === "down" ? 1 : -1) * window.innerHeight * 0.4));
         }
         if (next) {
           e.preventDefault();

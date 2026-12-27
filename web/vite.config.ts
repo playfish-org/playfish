@@ -6,12 +6,21 @@
 
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
+
+// The version (Cargo.toml's) and the build (the deploy sets FISH_BUILD), for the About.
+const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
+const about = {
+  "import.meta.env.FISH_VERSION": JSON.stringify(/^version\s*=\s*"([^"]+)"/m.exec(cargo)?.[1] ?? "0.0.0"),
+  "import.meta.env.FISH_BUILD": JSON.stringify(process.env.FISH_BUILD || "dev"),
+};
 
 // Playfish's web app (web/playfish). It shares Blofish's styles, components and generated
 // library types from web/src. `npm run dev:playfish` proxies /api to a Playfish server.
 export default defineConfig({
   root: "src",
   plugins: [react()],
+  define: about,
   server: {
     port: 5174,
     // The shared styles and components are in the libfish submodule (../libfish/web).
