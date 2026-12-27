@@ -38,4 +38,4 @@ cp app/build/outputs/apk/release/app-release.apk "$apk"
 
 notes=${1:-"Playfish for Android TV $version."}
 gh release create "$tag" "$apk" --repo "$repo" --title "Playfish for Android TV $version" --notes "$notes"
-echo "Released $tag: TVs offer it within a day (Preferences → Check for updates: at once)."
+echo "Released $tag: TVs ask about it the next time Playfish starts or comes back to the front (About: at once)."
