@@ -27,7 +27,11 @@ if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
   exit 1
 fi
 
-JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@17} ./gradlew -q assembleRelease
+# The Android build needs Java 17 (a newer JDK in JAVA_HOME fails): PLAYFISH_JAVA_HOME, else
+# Homebrew's openjdk@17 when it's there, else JAVA_HOME as it is.
+jdk=${PLAYFISH_JAVA_HOME:-}
+[ -n "$jdk" ] || { [ -d /opt/homebrew/opt/openjdk@17 ] && jdk=/opt/homebrew/opt/openjdk@17; }
+JAVA_HOME=${jdk:-${JAVA_HOME:-}} ./gradlew -q assembleRelease
 mkdir -p build/release
 apk="build/release/playfish-tv-$version.apk"
 cp app/build/outputs/apk/release/app-release.apk "$apk"
