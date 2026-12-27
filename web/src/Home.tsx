@@ -1,4 +1,4 @@
-// web/playfish/Home.tsx
+// web/src/Home.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -7,14 +7,14 @@
 import { Fragment, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
-import Shelf from "../src/components/Shelf";
-import { Button, EmptyState, Loading, Modal, Poster, Toggle } from "../src/components/ui";
-import { episodeCode } from "../src/lib/format";
-import { img } from "../src/lib/images";
+import Shelf from "@libfish/web/components/Shelf";
+import { Button, EmptyState, Loading, Modal, Poster, Toggle } from "@libfish/web/components/ui";
+import { episodeCode } from "@libfish/web/lib/format";
+import { img } from "@libfish/web/lib/images";
 import { glide } from "./motion";
 import { useWatchNext } from "./watchNext";
 import { tvLayout } from "./shared";
-import type { Artist, Movie, Series } from "../src/api/types";
+import type { Artist, Movie, Series } from "@libfish/web/api/types";
 import { api, type HomeShelf, type NextUp, type Prefs, type Progress, type ShelfId } from "./api";
 import { ArtistCard, MovieCard, ProgressBar, SeriesCard, useProgress, progressOf, watchedEpisodes, WideCard } from "./shared";
 import { Popover, useRatings, useRefreshState, useWatchlist } from "./actions";

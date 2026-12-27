@@ -1,4 +1,4 @@
-// web/playfish/App.tsx
+// web/src/App.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -7,8 +7,8 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Icons } from "../src/components/icons";
-import { Loading } from "../src/components/ui";
+import { Icons } from "@libfish/web/components/icons";
+import { Loading } from "@libfish/web/components/ui";
 import { api, type User } from "./api";
 import { Login, Setup } from "./Auth";
 import Home from "./Home";

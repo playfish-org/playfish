@@ -1,12 +1,12 @@
-// web/playfish/watchNext.ts
+// web/src/watchNext.ts
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
 // Hands Continue watching to the Android TV app for the TV's home screen.
 
 import { useEffect } from "react";
-import type { Movie, Series } from "../src/api/types";
-import { episodeCode } from "../src/lib/format";
+import type { Movie, Series } from "@libfish/web/api/types";
+import { episodeCode } from "@libfish/web/lib/format";
 import type { NextUp, Progress } from "./api";
 import { bridge } from "./tv";
 

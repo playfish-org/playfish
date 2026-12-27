@@ -18,7 +18,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use blofish_client::{BlofishClient, BlofishUser};
-use blofish_model::{AlbumDetail, Artist, ArtistDetail, Episode, Library, Movie, Series, SeriesDetail};
+use libfish_model::{AlbumDetail, Artist, ArtistDetail, Episode, Library, Movie, Series, SeriesDetail};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
@@ -387,7 +387,7 @@ async fn album_cover(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<
     }
     let ty = r.headers().get(header::CONTENT_TYPE).cloned();
     let bytes = r.bytes().await.map_err(|e| AppError::Blofish(e.to_string()))?;
-    let mut res = blofish_images::response(bytes.to_vec(), 86400);
+    let mut res = libfish_images::response(bytes.to_vec(), 86400);
     if let Some(t) = ty {
         res.headers_mut().insert(header::CONTENT_TYPE, t);
     }
@@ -403,10 +403,10 @@ struct ImageQ {
 
 /// A picture from an image host, through Playfish's own cache.
 async fn image(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<ImageQ>) -> AppResult<Response> {
-    match s.images.remote(&q.u, blofish_images::snap(q.w)).await {
-        Ok(bytes) => Ok(blofish_images::response(bytes, 365 * 86400)),
-        Err(blofish_images::Miss::NotAllowed) => Err(bad("not an image host Playfish fetches from")),
-        Err(blofish_images::Miss::NotFound) => Ok((StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "private, max-age=3600")]).into_response()),
+    match s.images.remote(&q.u, libfish_images::snap(q.w)).await {
+        Ok(bytes) => Ok(libfish_images::response(bytes, 365 * 86400)),
+        Err(libfish_images::Miss::NotAllowed) => Err(bad("not an image host Playfish fetches from")),
+        Err(libfish_images::Miss::NotFound) => Ok((StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "private, max-age=3600")]).into_response()),
     }
 }
 
@@ -800,7 +800,7 @@ async fn markers(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((k
         let state = s.clone();
         tokio::spawn(async move {
             let Ok(detail) = client.series_detail(e.series_id).await else { return };
-            let mut list: Vec<&blofish_model::Episode> =
+            let mut list: Vec<&libfish_model::Episode> =
                 detail.seasons.iter().filter(|g| g.season == e.season).flat_map(|g| &g.episodes).filter(|x| x.file.is_some()).collect();
             list.sort_by_key(|x| x.episode);
             let mut episodes = vec![];

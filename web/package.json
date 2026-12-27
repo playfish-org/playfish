@@ -1,19 +1,17 @@
 {
-  "name": "blofish-web",
+  "name": "playfish-web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:mock": "vite --mode mock",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "dev:playfish": "vite -c vite.playfish.config.ts",
-    "build:playfish": "tsc -b && vite build -c vite.playfish.config.ts",
-    "test:playfish": "playwright test"
+    "test": "playwright test"
   },
   "dependencies": {
+    "@libfish/web": "file:../libfish/web",
     "@tanstack/react-query": "^5.108.9",
     "hls.js": "^1.7.5",
     "react": "^19.3.1",

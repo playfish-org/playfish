@@ -10,7 +10,7 @@ import { defineConfig } from "@playwright/test";
 // API answered by fixtures in the tests themselves, so no Playfish server is needed:
 //   npx playwright test
 export default defineConfig({
-  testDir: "playfish-tests",
+  testDir: "tests",
   fullyParallel: true,
   reporter: "list",
   use: {
@@ -22,7 +22,7 @@ export default defineConfig({
     userAgent: "Mozilla/5.0 (Linux; Android 14; SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 PlayfishTV/0.1.0",
   },
   webServer: {
-    command: "npm run dev:playfish -- --strictPort",
+    command: "npm run dev -- --strictPort",
     url: "http://localhost:5174",
     reuseExistingServer: true,
   },

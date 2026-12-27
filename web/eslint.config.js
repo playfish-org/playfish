@@ -1,5 +1,5 @@
 // web/eslint.config.js
-// Blofish: https://playfish.org
+// Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
 // ESLint rules for the web app: TypeScript, React hooks and the Node mock server.
@@ -11,12 +11,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "dist-playfish", "node_modules"] },
-  {
-    files: ["mock/**/*.mjs"],
-    extends: [js.configs.recommended],
-    languageOptions: { globals: globals.node },
-  },
+  { ignores: ["dist", "node_modules"] },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],

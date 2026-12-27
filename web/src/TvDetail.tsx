@@ -1,4 +1,4 @@
-// web/playfish/TvDetail.tsx
+// web/src/TvDetail.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -6,11 +6,11 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import type { Episode, SeasonGroup, SeriesDetail } from "../src/api/types";
-import Shelf from "../src/components/Shelf";
-import { episodeCode, formatDate } from "../src/lib/format";
-import { img } from "../src/lib/images";
-import type { LibraryKind } from "../src/api/types";
+import type { Episode, SeasonGroup, SeriesDetail } from "@libfish/web/api/types";
+import Shelf from "@libfish/web/components/Shelf";
+import { episodeCode, formatDate } from "@libfish/web/lib/format";
+import { img } from "@libfish/web/lib/images";
+import type { LibraryKind } from "@libfish/web/api/types";
 import { api, type Mark, type Progress } from "./api";
 import { Popover, useRefreshState } from "./actions";
 import { progressOf, WatchedTick, WideCard } from "./shared";

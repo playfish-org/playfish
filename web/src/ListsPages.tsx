@@ -1,4 +1,4 @@
-// web/playfish/ListsPages.tsx
+// web/src/ListsPages.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -7,8 +7,8 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { EmptyState, ErrorState, Loading, PageHeader, Poster } from "../src/components/ui";
-import { img } from "../src/lib/images";
+import { EmptyState, ErrorState, Loading, PageHeader, Poster } from "@libfish/web/components/ui";
+import { img } from "@libfish/web/lib/images";
 import { api, streamUrl, type PlaylistDetail, type PlaylistEntry } from "./api";
 import { useRefreshState, useWatchlist } from "./actions";
 import { clock, MovieCard, SeriesCard, progressOf, useProgress } from "./shared";

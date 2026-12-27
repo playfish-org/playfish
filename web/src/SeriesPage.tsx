@@ -1,4 +1,4 @@
-// web/playfish/SeriesPage.tsx
+// web/src/SeriesPage.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -7,10 +7,10 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { Episode, SeasonGroup, SeriesDetail } from "../src/api/types";
-import MediaHero from "../src/components/MediaHero";
-import { Badge, ErrorState, Loading } from "../src/components/ui";
-import { episodeCode, formatDate } from "../src/lib/format";
+import type { Episode, SeasonGroup, SeriesDetail } from "@libfish/web/api/types";
+import MediaHero from "@libfish/web/components/MediaHero";
+import { Badge, ErrorState, Loading } from "@libfish/web/components/ui";
+import { episodeCode, formatDate } from "@libfish/web/lib/format";
 import { api, type Mark, type Progress } from "./api";
 import { AddToPlaylist, Stars, TrailerButton, useRatings, useRefreshState, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
 import { clock, progressOf, tvLayout, useProgress } from "./shared";

@@ -10,7 +10,7 @@
 //! an album's tracks) are fetched from Blofish when a page needs them.
 
 use crate::state::AppState;
-use blofish_model::{Artist, ChangeEntity, Library, Movie, Series};
+use libfish_model::{Artist, ChangeEntity, Library, Movie, Series};
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::Duration;

@@ -1,4 +1,4 @@
-// web/playfish/MusicPages.tsx
+// web/src/MusicPages.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -7,9 +7,9 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { Track } from "../src/api/types";
-import MediaHero from "../src/components/MediaHero";
-import { ErrorState, Loading, Poster } from "../src/components/ui";
+import type { Track } from "@libfish/web/api/types";
+import MediaHero from "@libfish/web/components/MediaHero";
+import { ErrorState, Loading, Poster } from "@libfish/web/components/ui";
 import { api, streamUrl } from "./api";
 import { clock } from "./shared";
 import { AddToPlaylist, Stars, useRatings } from "./actions";

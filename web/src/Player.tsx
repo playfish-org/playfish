@@ -1,4 +1,4 @@
-// web/playfish/Player.tsx
+// web/src/Player.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -7,8 +7,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loading, Spinner } from "../src/components/ui";
-import { episodeCode, errorMessage } from "../src/lib/format";
+import { Loading, Spinner } from "@libfish/web/components/ui";
+import { episodeCode, errorMessage } from "@libfish/web/lib/format";
 import { api, QUALITIES, type Caps, type Choice, type Markers, type PlaybackInfo, type Prefs, type PreviewManifest, type SaveProgress, type Tracks } from "./api";
 import { browserCaps, nativeHls } from "./caps";
 import { bridge } from "./tv";

@@ -1,4 +1,4 @@
-// web/playfish/Profiles.tsx
+// web/src/Profiles.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -6,8 +6,8 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, ErrorState, Loading, Modal, PageHeader, Toggle } from "../src/components/ui";
-import { errorMessage } from "../src/lib/format";
+import { Button, ErrorState, Loading, Modal, PageHeader, Toggle } from "@libfish/web/components/ui";
+import { errorMessage } from "@libfish/web/lib/format";
 import { api, QUALITIES, type Access, type Profile } from "./api";
 import { LEVELS, PlayfishMark, playable } from "./shared";
 import { forget } from "./keep";

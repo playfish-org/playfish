@@ -1,4 +1,4 @@
-// web/playfish/Auth.tsx
+// web/src/Auth.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -6,7 +6,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button } from "../src/components/ui";
+import { Button } from "@libfish/web/components/ui";
 import { api } from "./api";
 import { PlayfishMark, STATUS_KEY } from "./shared";
 

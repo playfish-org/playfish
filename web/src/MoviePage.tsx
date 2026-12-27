@@ -1,4 +1,4 @@
-// web/playfish/MoviePage.tsx
+// web/src/MoviePage.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -6,9 +6,9 @@
 
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import MediaHero from "../src/components/MediaHero";
-import { Badge, ErrorState, Loading } from "../src/components/ui";
-import { languageName, resolutionLabel } from "../src/lib/listView";
+import MediaHero from "@libfish/web/components/MediaHero";
+import { Badge, ErrorState, Loading } from "@libfish/web/components/ui";
+import { languageName, resolutionLabel } from "@libfish/web/lib/listView";
 import { api } from "./api";
 import { clock, progressOf, tvLayout, useProgress } from "./shared";
 import { TvDetail } from "./TvDetail";

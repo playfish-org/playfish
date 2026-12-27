@@ -1,4 +1,4 @@
-// web/playfish/SettingsPage.tsx
+// web/src/SettingsPage.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -6,8 +6,8 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Badge, Button, ErrorState, Loading, PageHeader } from "../src/components/ui";
-import { errorMessage, formatRelative } from "../src/lib/format";
+import { Badge, Button, ErrorState, Loading, PageHeader } from "@libfish/web/components/ui";
+import { errorMessage, formatRelative } from "@libfish/web/lib/format";
 import { api, type GpuMode, type GpuSettings } from "./api";
 import { TranscoderPanel } from "./AdminPages";
 

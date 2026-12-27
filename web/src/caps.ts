@@ -1,4 +1,4 @@
-// web/playfish/caps.ts
+// web/src/caps.ts
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //

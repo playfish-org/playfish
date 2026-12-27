@@ -4,14 +4,14 @@
 //
 // Serves the embedded Playfish web app with client-side route fallback.
 
-//! Serves the embedded web app (web/dist-playfish), with index.html for client-side routes.
+//! Serves the embedded web app (web/dist), with index.html for client-side routes.
 
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use rust_embed::RustEmbed;
 
 #[derive(RustEmbed)]
-#[folder = "../../web/dist-playfish"]
+#[folder = "../../web/dist"]
 struct Assets;
 
 pub async fn serve(uri: Uri) -> Response {

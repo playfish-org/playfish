@@ -1,0 +1,3 @@
+[submodule "libfish"]
+	path = libfish
+	url = ../libfish

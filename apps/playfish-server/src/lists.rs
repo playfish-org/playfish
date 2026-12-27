@@ -405,7 +405,7 @@ struct NextUp {
     series_id: i64,
     series_title: String,
     poster_url: Option<String>,
-    episode: blofish_model::Episode,
+    episode: libfish_model::Episode,
 }
 
 #[derive(sqlx::FromRow)]
@@ -419,8 +419,8 @@ struct Touched {
 
 /// The episode after the last one finished, in each series someone is partway through (most
 /// recently watched first; series with an episode half-watched are in Continue watching instead).
-fn next_episode(detail: &blofish_model::SeriesDetail, touched: &[&Touched]) -> Option<blofish_model::Episode> {
-    let mut eps: Vec<&blofish_model::Episode> = detail.seasons.iter().flat_map(|s| &s.episodes).filter(|e| e.file.is_some() && e.season > 0).collect();
+fn next_episode(detail: &libfish_model::SeriesDetail, touched: &[&Touched]) -> Option<libfish_model::Episode> {
+    let mut eps: Vec<&libfish_model::Episode> = detail.seasons.iter().flat_map(|s| &s.episodes).filter(|e| e.file.is_some() && e.season > 0).collect();
     eps.sort_by_key(|e| (e.season, e.episode));
     let last = touched.iter().max_by(|a, b| a.updated_at.cmp(&b.updated_at))?;
     if !last.watched && last.position >= 30.0 {
@@ -472,8 +472,8 @@ async fn next_up(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppR
 mod tests {
     use super::*;
 
-    fn ep(id: i64, season: i64, episode: i64) -> blofish_model::Episode {
-        blofish_model::Episode {
+    fn ep(id: i64, season: i64, episode: i64) -> libfish_model::Episode {
+        libfish_model::Episode {
             id,
             series_id: 1,
             season,
@@ -482,17 +482,17 @@ mod tests {
             air_date: None,
             overview: String::new(),
             monitored: true,
-            status: blofish_model::EpisodeStatus::Downloaded,
-            file: Some(blofish_model::MediaFile {
+            status: libfish_model::EpisodeStatus::Downloaded,
+            file: Some(libfish_model::MediaFile {
                 path: String::new(),
                 size: 0,
-                quality: blofish_model::Quality {
+                quality: libfish_model::Quality {
                     id: String::new(),
                     name: String::new(),
                     resolution: 0,
                     source: String::new(),
                     rank: 0,
-                    kind: blofish_model::QualityKind::Video,
+                    kind: libfish_model::QualityKind::Video,
                 },
                 imported_at: String::new(),
             }),
@@ -506,7 +506,7 @@ mod tests {
 
     #[test]
     fn next_episodes() {
-        let d: blofish_model::SeriesDetail = serde_json::from_value(serde_json::json!({
+        let d: libfish_model::SeriesDetail = serde_json::from_value(serde_json::json!({
             "id": 1, "tmdb_id": 1, "title": "S", "year": null, "overview": "", "poster_url": null, "backdrop_url": null, "status": "ended",
             "monitored": true, "quality_profile_id": 1, "root_folder_id": 1, "path": "", "episode_count": 4, "episode_file_count": 4,
             "added_at": "", "genres": [], "language": null, "certification": null, "size_on_disk": 0, "seasons": []
@@ -514,8 +514,8 @@ mod tests {
         .unwrap();
         let mut d = d;
         d.seasons = vec![
-            blofish_model::SeasonGroup { season: 1, monitored: true, episodes: vec![ep(11, 1, 1), ep(12, 1, 2), ep(13, 1, 3)] },
-            blofish_model::SeasonGroup { season: 2, monitored: true, episodes: vec![ep(21, 2, 1)] },
+            libfish_model::SeasonGroup { season: 1, monitored: true, episodes: vec![ep(11, 1, 1), ep(12, 1, 2), ep(13, 1, 3)] },
+            libfish_model::SeasonGroup { season: 2, monitored: true, episodes: vec![ep(21, 2, 1)] },
         ];
         let a = touched(11, true, 0.0, "1");
         let b = touched(12, true, 0.0, "2");

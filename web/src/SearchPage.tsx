@@ -1,4 +1,4 @@
-// web/playfish/SearchPage.tsx
+// web/src/SearchPage.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -6,7 +6,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
-import { EmptyState, Loading, PageHeader, SearchInput } from "../src/components/ui";
+import { EmptyState, Loading, PageHeader, SearchInput } from "@libfish/web/components/ui";
 import { api } from "./api";
 import { MovieCard, SeriesCard, progressOf, useProgress, watchedEpisodes } from "./shared";
 import { VirtualGrid } from "./VirtualGrid";

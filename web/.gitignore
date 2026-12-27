@@ -1,6 +1,5 @@
 node_modules
 dist
-dist-playfish
 *.tsbuildinfo
 screenshots
 test-results/

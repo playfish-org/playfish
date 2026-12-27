@@ -1,4 +1,4 @@
-// web/playfish/vtt.ts
+// web/src/vtt.ts
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //

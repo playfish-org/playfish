@@ -8,11 +8,13 @@
 # Build from the workspace root:  docker build -f apps/playfish-server/Dockerfile -t playfish-server .
 
 FROM node:24-slim AS web
-WORKDIR /web
+# (@libfish/web comes from the libfish submodule: file:../libfish/web.)
+COPY libfish/web /app/libfish/web
+WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
-RUN npm run build:playfish
+RUN npm run build
 
 # Playfish's own ffmpeg: only what playing a library needs, like Jellyfin's build. All of
 # ffmpeg's built-in decoders, demuxers, muxers and filters, plus x264 (H.264 out), zimg (HDR
@@ -63,7 +65,7 @@ RUN curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSI
 FROM rust:1-trixie AS build
 WORKDIR /src
 COPY . .
-COPY --from=web /web/dist-playfish web/dist-playfish
+COPY --from=web /app/web/dist web/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p playfish-server \

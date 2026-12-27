@@ -9,12 +9,13 @@ name = "playfish-server"
 description = "Playfish: plays the library Blofish gathers"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
+publish.workspace = true
 
 [dependencies]
-blofish-model.workspace = true
+libfish-model.workspace = true
 blofish-client.workspace = true
-blofish-images = { workspace = true, features = ["axum"] }
+libfish-images = { workspace = true, features = ["axum"] }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

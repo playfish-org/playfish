@@ -7,7 +7,7 @@
 use crate::db;
 use crate::library::Snapshot;
 use blofish_client::BlofishClient;
-use blofish_images::ImageCache;
+use libfish_images::ImageCache;
 use sqlx::SqlitePool;
 use std::path::Path;
 use std::sync::Arc;

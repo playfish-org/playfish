@@ -1,4 +1,4 @@
-// web/playfish/actions.tsx
+// web/src/actions.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Mark, type NewEntry, type Playlist } from "./api";
-import { Modal } from "../src/components/ui";
+import { Modal } from "@libfish/web/components/ui";
 
 /** Refreshes everything watch state touches. */
 export function useRefreshState() {

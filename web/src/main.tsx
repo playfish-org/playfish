@@ -1,4 +1,4 @@
-// web/playfish/main.tsx
+// web/src/main.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -10,7 +10,7 @@ import { BrowserRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "./api";
 import App from "./App";
-import "../src/styles.css";
+import "@libfish/web/styles.css";
 import "./playfish.css";
 import { startTv } from "./tv";
 import { startMotion } from "./motion";

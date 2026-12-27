@@ -1,4 +1,4 @@
-// web/playfish/PreferencesPage.tsx
+// web/src/PreferencesPage.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -6,8 +6,8 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ErrorState, Loading, PageHeader, Toggle } from "../src/components/ui";
-import { errorMessage } from "../src/lib/format";
+import { ErrorState, Loading, PageHeader, Toggle } from "@libfish/web/components/ui";
+import { errorMessage } from "@libfish/web/lib/format";
 import { api, QUALITIES, type Prefs, type SubtitleMode } from "./api";
 import { androidTvApp, bridge, setTvMode, tvMode } from "./tv";
 import { motionOn, setMotion } from "./motion";

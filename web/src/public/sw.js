@@ -1,4 +1,4 @@
-// web/playfish/public/sw.js
+// web/src/public/sw.js
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //

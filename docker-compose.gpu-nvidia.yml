@@ -1,5 +1,5 @@
 # docker-compose.gpu-nvidia.yml
-# Blofish: https://playfish.org
+# Playfish: https://playfish.org
 # Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 #
 # Compose override giving Playfish an NVIDIA GPU (NVENC/NVDEC) for transcoding.

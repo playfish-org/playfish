@@ -1,4 +1,4 @@
-// web/playfish-tests/tv-remote.spec.ts
+// web/tests/tv-remote.spec.ts
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //

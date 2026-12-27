@@ -1,4 +1,4 @@
-// web/playfish/LibraryPage.tsx
+// web/src/LibraryPage.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -7,9 +7,9 @@
 import { useState } from "react";
 import { useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { Artist, Library, Movie, Series } from "../src/api/types";
-import { EmptyState, Loading, PageHeader, SearchInput } from "../src/components/ui";
-import { decade, languageName, ListControls, titleSort, useListView, type ListConfig } from "../src/lib/listView";
+import type { Artist, Library, Movie, Series } from "@libfish/web/api/types";
+import { EmptyState, Loading, PageHeader, SearchInput } from "@libfish/web/components/ui";
+import { decade, languageName, ListControls, titleSort, useListView, type ListConfig } from "@libfish/web/lib/listView";
 import { api, type Progress } from "./api";
 import { ArtistCard, MovieCard, SeriesCard, progressOf, useProgress, watchedEpisodes } from "./shared";
 import { useRatings } from "./actions";

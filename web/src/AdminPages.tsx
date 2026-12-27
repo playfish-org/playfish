@@ -1,4 +1,4 @@
-// web/playfish/AdminPages.tsx
+// web/src/AdminPages.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -6,8 +6,8 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, Button, EmptyState, ErrorState, Loading, Modal, PageHeader, Poster, Toggle } from "../src/components/ui";
-import { errorMessage, formatRelative } from "../src/lib/format";
+import { Badge, Button, EmptyState, ErrorState, Loading, Modal, PageHeader, Poster, Toggle } from "@libfish/web/components/ui";
+import { errorMessage, formatRelative } from "@libfish/web/lib/format";
 import { api, QUALITIES, type Access, type Person, type Transcoder } from "./api";
 import { playable } from "./shared";
 import { clock, LEVELS } from "./shared";

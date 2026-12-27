@@ -1,4 +1,4 @@
-// web/playfish/shared.tsx
+// web/src/shared.tsx
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -6,9 +6,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import type { Artist, Movie, Series } from "../src/api/types";
-import { Poster } from "../src/components/ui";
-import { img } from "../src/lib/images";
+import type { Artist, Movie, Series } from "@libfish/web/api/types";
+import { Poster } from "@libfish/web/components/ui";
+import { img } from "@libfish/web/lib/images";
 import { api, type Access, type PlayKind, type Progress } from "./api";
 
 export const STATUS_KEY = ["status"];
