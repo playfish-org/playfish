@@ -9,11 +9,9 @@
 
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Listing Continue watching on the TV's home screen (Watch Next). -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
-    <!-- Installing its own updates (Updater.kt); Android asks the person once. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- (The internet, and installing its own updates: libfish's TV shell's manifest.) -->
 
     <!-- A TV app (shows in the TV launcher), but phones and tablets may run it too. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

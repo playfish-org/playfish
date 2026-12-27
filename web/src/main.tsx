@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "./api";
 import App from "./App";
 import "@libfish/web/styles.css";
+import "@libfish/web/remote.css";
 import "./playfish.css";
 import { startTv } from "./tv";
 import { startMotion } from "./motion";

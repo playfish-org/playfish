@@ -20,3 +20,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "playfish-androidtv"
 include(":app")
+// libfish's TV shell (the libfish submodule, two folders up).
+include(":tvshell")
+project(":tvshell").projectDir = file("../../libfish/android/tvshell")

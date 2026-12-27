@@ -4,18 +4,9 @@
   Playfish: https://playfish.org
   Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 
-  Text shown by the Android TV app.
+  The Android TV app's name (the TV shell's text is libfish's).
 -->
 
 <resources>
     <string name="app_name">Playfish</string>
-    <string name="setup_title">Connect to Playfish</string>
-    <string name="setup_hint">Playfish\'s address on your network, as you open it in a browser.</string>
-    <string name="connect">Connect</string>
-    <string name="checking">Checking…</string>
-    <string name="unreachable">Can\'t reach Playfish at %1$s (%2$s). Is this TV on the same network?</string>
-    <string name="not_playfish">%1$s answers, but it isn\'t Playfish.</string>
-    <string name="error_title">Can\'t reach Playfish</string>
-    <string name="retry">Try again</string>
-    <string name="change_server">Change address</string>
 </resources>

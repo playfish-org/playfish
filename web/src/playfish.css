@@ -261,84 +261,26 @@
 .pf-trailer { width: 100%; max-width: 960px; aspect-ratio: 16 / 9; background: #000; border: 0; display: block; margin: 0 auto; border-radius: 8px; }
 
 /* ------------------------------------------------------------------ TV layout (html.tv) */
-/* Sizes follow the screen: an Android TV gives the page about 960 x 540 (each pixel two of the
-   panel's), a TV browser or a computer 1920 x 1080. */
-html.tv { font-size: clamp(15px, 0.6vw + 10px, 22px); --tv-rail: 84px; --tv-sidebar: clamp(260px, 22vw, 340px); }
-html.tv body { cursor: none; }
-/* The menu: a strip of icons down the left, opening over the page while it has the focus. */
-html.tv .sidebar {
-  width: var(--tv-rail); overflow: hidden; border-right: 0; background: rgb(10 14 19 / 0.9);
-  transition: width 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
-}
-/* Open: solid, with the page behind it dimmed (a shadow that covers the whole screen). */
-html.tv .sidebar:focus-within { width: var(--tv-sidebar); background: #0e141b; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.55), 30px 0 80px rgb(0 0 0 / 0.8); }
-html.tv .sidebar .nav-sections { overflow-x: hidden; scrollbar-width: none; }
-html.tv .sidebar .nav-link { white-space: nowrap; }
-html.tv .sidebar .nav-link svg { width: 24px; height: 24px; flex: none; }
-html.tv .sidebar .nav-link > span, html.tv .sidebar .nav-title, html.tv .sidebar .brand-name, html.tv .sidebar .pf-whoami > span:last-child {
+/* The TV layout and the remote's focus both apps share are libfish's (remote.css): here, what only
+   Playfish has. */
+/* The menu's profile at the foot: only the avatar while the menu is a strip of icons. */
+html.tv .sidebar .pf-whoami > span:last-child {
   opacity: 0; transition: opacity 0.15s ease; overflow: hidden; text-overflow: ellipsis;
 }
-html.tv .sidebar:focus-within .nav-link > span, html.tv .sidebar:focus-within .nav-title, html.tv .sidebar:focus-within .brand-name, html.tv .sidebar:focus-within .pf-whoami > span:last-child { opacity: 1; transition-delay: 0.08s; }
+html.tv .sidebar:focus-within .pf-whoami > span:last-child { opacity: 1; transition-delay: 0.08s; }
 html.tv .sidebar .pf-whoami { white-space: nowrap; }
-html.tv .content { margin-left: var(--tv-rail); }
-/* Closed, the libraries are one icon (or the open library's own); the section titles take no room. */
+/* Closed, the libraries are one icon (or the open library's own). */
 .pf-libs-icon { display: none; }
 html.tv .sidebar:not(:focus-within) .pf-libs .nav-link:not(.active):not(.pf-libs-icon) { display: none; }
 html.tv .sidebar:not(:focus-within) .pf-libs:not(:has(.nav-link.active)) .pf-libs-icon { display: flex; }
-html.tv .sidebar:not(:focus-within) .nav-title { height: 0; padding: 0; }
-html.tv .sidebar:not(:focus-within) .nav-section { margin-top: 6px; }
-html.tv .nav-link { padding: 0.5em 0.8em; font-size: 1.05rem; }
-html.tv .page { padding: 1.6rem 2.2rem 3rem; max-width: none; }
-html.tv .poster-grid { grid-template-columns: repeat(auto-fill, minmax(clamp(120px, 11vw, 200px), 1fr)); gap: 1.3rem; }
-html.tv .shelf .shelf-track { padding: 22px 26px 26px; scroll-padding: 40px; margin: 0 -26px; }
-html.tv .media-card { width: auto; }
-html.tv .shelf .media-card { width: clamp(120px, 11vw, 200px); flex: none; }
-html.tv .shelf-arrows { display: none; }
-html.tv .btn { padding: 12px 20px; font-size: 1rem; }
-/* The focus, from across the room (html.remote: wherever the remote is used, in either layout).
-   TV style: what has the focus lights up (white, with dark text) or gets a bright edge that hugs
-   its own shape, and lifts with a soft shadow. Nothing draws a ring with a gap round it. (:where()
-   keeps these easy to override below.) */
-html.remote :focus { outline: none; }
-/* Scrolling to the focus leaves room round it (the remote scrolls only as far as needed). */
-html.remote :is(a, button, input, select, textarea, label, [tabindex]) { scroll-margin: 48px 32px; }
-/* Buttons (and the menu's entries): white, dark text. */
-html.remote :where(.btn, .icon-btn, button, .nav-link) { transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease; }
-html.remote :where(.btn, .icon-btn, button, .nav-link):focus { background: #fff; color: #0c1218; border-color: #fff; box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); transform: scale(1.04); }
-html.remote :where(.btn, .icon-btn, button, .nav-link):focus :is(svg, span, small) { color: #0c1218; }
-html.remote :where(.nav-link, .lv-menu button):focus { transform: none; box-shadow: none; }
-/* The filter and sort buttons above a library are bare text: on a TV they're pills, so the light
-   has room round the words. */
-html.remote .lv-trigger { padding: 6px 14px; border-radius: 999px; }
-html.remote .lv-controls { margin-left: -14px; }
-/* Fields (dropdowns, text boxes): a bright edge on their own outline, and a soft glow. */
-html.remote :where(select, input:not([type="checkbox"], [type="radio"]), textarea):focus,
-html.remote .search-input:focus-within {
-  border-color: #fff; box-shadow: 0 0 0 3px rgb(255 255 255 / 0.22), 0 8px 24px rgb(0 0 0 / 0.4);
-}
-html.remote .search-input input:focus { box-shadow: none; }
-/* Switches, checkboxes and choices: the whole row lights up (a toggle's checkbox is hidden under
-   the switch it draws). */
-html.remote :is(.toggle, .check) { padding: 8px 14px; margin-inline: -14px; border-radius: 12px; transition: background 0.15s ease, box-shadow 0.15s ease; }
-html.remote :is(.toggle, .check, .pf-mode):has(input:focus) { background: rgb(255 255 255 / 0.1); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.9); }
-html.remote .pf-mode:has(input:focus) { border-color: transparent; }
-html.remote .toggle input:focus-visible + .toggle-track { box-shadow: none; }
-/* Anything else that can have the focus: a bright edge. */
-html.remote :where(a, [tabindex]):focus { box-shadow: 0 0 0 3px #fff; border-radius: 8px; }
-/* Cards: shelves scroll sideways and clip anything outside a card, so the focus is a ring drawn
-   on the poster itself, and a slight lift that stays inside the shelf's padding. */
-html.remote .media-card { transition: transform 0.18s ease; outline: none !important; }
-html.remote .media-card .poster, html.remote .media-card .pf-collage, html.remote .pf-wide-art { transition: box-shadow 0.18s ease; }
-html.remote .media-card:focus { transform: scale(1.07); z-index: 2; box-shadow: none; }
-html.remote .media-card:focus .poster, html.remote .media-card:focus .pf-collage, html.remote .media-card:focus .pf-wide-art { box-shadow: 0 0 0 3px rgb(255 255 255 / 0.92), 0 16px 36px rgb(0 0 0 / 0.7); }
-html.remote .media-card:focus .media-card-title { color: #fff; }
-html.remote .shelf-track { padding-top: 22px; padding-bottom: 22px; padding-left: 20px; padding-right: 20px; }
+/* Playing modes (Preferences): the choice lights up like a switch's row. */
+html.remote .pf-mode:has(input:focus) { background: rgb(255 255 255 / 0.1); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.9); border-color: transparent; }
+/* Collages and wide pictures on cards: the focus ring is on them, as on a poster. */
+html.remote .media-card .pf-collage, html.remote .pf-wide-art { transition: box-shadow 0.18s ease; }
+html.remote .media-card:focus .pf-collage, html.remote .media-card:focus .pf-wide-art { box-shadow: 0 0 0 3px rgb(255 255 255 / 0.92), 0 16px 36px rgb(0 0 0 / 0.7); }
 html.remote .pf-card-wrap:focus-within .pf-card-menu { opacity: 1; }
 /* Rows (episodes, tracks, playlist entries): the row lights up. */
 html.remote :is(.pf-ep, .pf-track, .pf-pl-row):focus { background: rgb(255 255 255 / 0.12); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.9); border-radius: 10px; }
-/* Panels: more room between switches, buttons and fields from across the room. */
-html.tv .panel { padding: 24px 28px; margin-bottom: 22px; }
-html.tv .panel > .btn { margin-top: 24px; }
 .pf-device-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
 html.tv .pf-device-buttons { margin-top: 24px; }
 /* Settings and Preferences on a TV: one setting a row, its name (and a note) on the left, its
@@ -469,8 +411,6 @@ html.remote .media-card-poster { background: rgb(255 255 255 / 0.04); border-rad
 html.motion .pf-page { animation: pf-appear 0.25s ease-out; }
 @keyframes pf-appear { from { opacity: 0; } to { opacity: 1; } }
 /* OK: what's pressed sinks a little until it's let go. */
-html.motion .pf-press { transform: scale(0.95) !important; transition-duration: 0.08s !important; }
-html.motion .media-card.pf-press { transform: scale(1.0) !important; }
 
 /* A card's menu on a TV (hold OK on the card): a panel in the middle of the dimmed screen, as on
    Google TV (beside the card, the row would cut it off). */

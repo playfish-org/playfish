@@ -9,9 +9,14 @@ rewind work in the player. The screen stays on while a video plays.
 The first time it opens, it asks for Playfish's address on your network, the one you'd type in a
 browser (for example `192.168.1.10:7980`). You can change it later in Preferences → This device.
 
+The app is libfish's TV shell ([libfish/android/tvshell](../../libfish/android/tvshell)), the same
+one Blofish's Android TV app is made from, plus what only Playfish has: Continue watching on the
+TV's home screen and voice search. The remote's navigation is libfish's too (`libfish/web/lib/remote.ts`).
+
 ## Build
 
-Needs JDK 17 and the Android SDK (platform 34, build-tools 34).
+Needs JDK 17 and the Android SDK (platform 34, build-tools 34), and the libfish submodule checked
+out (`git submodule update --init`).
 
 ```sh
 cd apps/playfish-androidtv
