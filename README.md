@@ -35,6 +35,10 @@ Then open `http://<server>:7980`. In Blofish, make a key under Settings → User
 give Playfish Blofish's address, the key and a Blofish admin account. Mount the same media share at
 `/data` as Blofish does (Playfish reads it read-only).
 
+**Released images:** instead of building, use `ghcr.io/playfish-org/playfish-server` from the
+[releases](https://github.com/playfish-org/playfish/releases), for x86 and ARM (`:latest` or a
+version).
+
 To convert video on a GPU, start it with `docker-compose.gpu-nvidia.yml` or
 `docker-compose.gpu-intel.yml` as well (see the notes in each).
 
@@ -51,6 +55,18 @@ deploy/unraid/deploy.sh
 It runs the browser tests (`--skip-tests` skips them), sends this working tree to the server,
 builds the image there and recreates the container from its Unraid template. See
 [libfish/deploy/unraid](libfish/deploy/unraid/README.md).
+
+## Release
+
+Set the version in `Cargo.toml` (`[workspace.package]`), commit and push, then tag it:
+
+```sh
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+GitHub Actions (`.github/workflows/release.yml`) builds the image for x86 and ARM, publishes it as
+`ghcr.io/playfish-org/playfish-server:1.2.3` and `:latest`, and makes the release for the tag.
+The Android TV app has its own releases (`playfish-tv-…`, see its README).
 
 ## Develop
 

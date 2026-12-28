@@ -1,0 +1,142 @@
+# .github/workflows/release.yml
+# Playfish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# On a version tag (v1.2.3): Playfish's Docker image for x86 and ARM on GHCR, and the release.
+
+# Make a release:  set the version in Cargo.toml ([workspace.package]), commit, push, then
+#   git tag v1.2.3 && git push origin v1.2.3
+# The image is built on GitHub's own x86 and ARM machines (ARM under emulation would take hours:
+# ffmpeg is built from source), published as ghcr.io/playfish-org/playfish-server:1.2.3 and
+# :latest, and the release for the tag lists it. (The Android TV app has its own releases,
+# playfish-tv-<version>: apps/playfish-androidtv/release.sh.)
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "A version tag to build again (v1.2.3)"
+        required: true
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  IMAGE: ghcr.io/playfish-org/playfish-server
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - id: v
+        name: The tag is Cargo.toml's version
+        run: |
+          version="${TAG#v}"
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "$version" != "$cargo" ]; then
+            echo "::error::$TAG isn't Cargo.toml's version ($cargo)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          submodules: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/playfish-server/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          build-args: FISH_BUILD=${{ needs.check.outputs.build }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.title=Playfish
+            org.opencontainers.image.description=Plays your Blofish library in a browser and on TVs
+            org.opencontainers.image.version=${{ needs.check.outputs.version }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=playfish-server-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=playfish-server-${{ matrix.arch }}
+          provenance: false
+      - name: Keep the digest
+        run: mkdir -p digests && touch "digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+
+  publish:
+    needs: [check, image]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: One image for both machines, tagged with the version and latest
+        working-directory: digests
+        run: |
+          # shellcheck disable=SC2046 # (each digest a separate word)
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: The release lists the image
+        run: |
+          images="## Docker image
+
+          \`\`\`sh
+          docker pull $IMAGE:$VERSION
+          \`\`\`
+
+          For x86 (amd64) and ARM (arm64). See the README's \"Run it\"."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            notes=$(gh release view "$TAG" --json body --jq .body)
+            case "$notes" in *"$IMAGE"*) ;; *) gh release edit "$TAG" --notes "$notes"$'\n\n'"$images" ;; esac
+          else
+            gh release create "$TAG" --verify-tag --title "Playfish $VERSION" --notes "$images"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.check.outputs.version }}
