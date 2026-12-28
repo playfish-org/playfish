@@ -42,6 +42,7 @@ pub fn router() -> Router<AppState> {
         .route("/artists/{id}", get(artist))
         .route("/albums/{id}", get(album))
         .route("/albums/{id}/cover", get(album_cover))
+        .route("/movies/{id}/frame", get(movie_frame))
         .route("/img", get(image))
         .route("/stream/movie/{id}", get(stream_movie))
         .route("/stream/episode/{id}", get(stream_episode))
@@ -395,7 +396,19 @@ struct WidthQ {
 
 /// An album's cover from its folder, through Blofish (which resizes and caches it).
 async fn album_cover(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>, Query(q): Query<WidthQ>) -> AppResult<Response> {
-    let r = s.client().await?.get_raw(&format!("/albums/{id}/cover?w={}", q.w)).await?;
+    blofish_picture(&s, &format!("/albums/{id}/cover?w={}", q.w)).await
+}
+
+/// The picture of a movie that isn't on TMDB (a frame from its video), through Blofish (which
+/// makes and keeps it). Only for whoever may see the movie.
+async fn movie_frame(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, Query(q): Query<WidthQ>) -> AppResult<Response> {
+    Guard::of(&s, &u).await?.movie(id)?;
+    blofish_picture(&s, &format!("/movies/{id}/frame?w={}", q.w)).await
+}
+
+/// A picture Blofish serves (`path` under its /api), passed on.
+async fn blofish_picture(s: &AppState, path: &str) -> AppResult<Response> {
+    let r = s.client().await?.get_raw(path).await?;
     if !r.status().is_success() {
         return Err(AppError::NotFound);
     }
