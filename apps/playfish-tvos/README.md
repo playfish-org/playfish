@@ -47,3 +47,45 @@ xcrun simctl spawn booted defaults write org.playfish.tv server http://localhost
 xcrun simctl launch booted org.playfish.tv -PlayfishSession <session token> \
   -PlayfishOpen series:60      # or movie:12, or -PlayfishPlay episode:123
 ```
+
+## Releases on TestFlight
+
+An Apple TV installs apps only from the App Store, TestFlight or Xcode, so Playfish's releases
+link to TestFlight. Each version tag (`v1.2.3`) builds the app on GitHub's Macs, signs it and
+uploads it to TestFlight (`.github/workflows/appletv.yml`, run by `release.yml`; also by hand:
+Actions → Apple TV → Run workflow). Until the setup below is done, that step is skipped.
+
+Once, with the Apple Developer account:
+
+1. **The app in App Store Connect.** In Certificates, Identifiers & Profiles → Identifiers, register
+   the App ID `org.playfish.tv` (if it's taken, use another and change `PRODUCT_BUNDLE_IDENTIFIER`
+   in `project.yml`). In App Store Connect → Apps → **+** → New App: platform tvOS, that bundle ID,
+   a name (it has to be free on the App Store).
+2. **An API key** for GitHub: App Store Connect → Users and Access → Integrations → App Store
+   Connect API → Team Keys → **+**, access **Admin** (Xcode makes the signing certificate and
+   profile with it). Download the `.p8` (it can be downloaded only once); note the Key ID and the
+   Issuer ID shown above the list.
+3. **GitHub**: the team ID (Membership details on developer.apple.com) and the key:
+
+   ```sh
+   gh variable set APPLE_TEAM_ID -R playfish-org/playfish          # the team ID
+   gh secret set APPSTORE_KEY_ID -R playfish-org/playfish          # the Key ID
+   gh secret set APPSTORE_ISSUER_ID -R playfish-org/playfish       # the Issuer ID
+   gh secret set APPSTORE_KEY_P8 -R playfish-org/playfish < AuthKey_XXXXXXXXXX.p8
+   ```
+
+4. **The first build**: Actions → Apple TV → Run workflow, with the latest tag. It appears in
+   TestFlight a few minutes later, for the team's own testers.
+5. **A public link**: in TestFlight, fill in Test Information (what to test, a feedback email, and
+   for Apple's review a way to try it: Playfish needs a server, so a demo account on one it can
+   reach), make an external group (e.g. "Public"), add the build and submit it for review. Once
+   approved, turn on the group's public link, then
+
+   ```sh
+   gh variable set TESTFLIGHT_GROUP -R playfish-org/playfish --body "Public"
+   gh variable set TESTFLIGHT_URL -R playfish-org/playfish --body "https://testflight.apple.com/join/…"
+   ```
+
+From then on, each release goes to that group by itself (Apple reviews each new version for it,
+usually within a day) and the release notes link to it. TestFlight builds expire after 90 days, so
+a release at least that often keeps it installable.

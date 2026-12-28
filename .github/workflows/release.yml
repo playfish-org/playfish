@@ -140,3 +140,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.check.outputs.version }}
+
+  # The Apple TV app on TestFlight (skipped until its Apple setup is there: appletv.yml).
+  appletv:
+    needs: publish
+    uses: ./.github/workflows/appletv.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+    secrets: inherit

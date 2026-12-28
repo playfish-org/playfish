@@ -66,7 +66,9 @@ git tag v1.2.3 && git push origin v1.2.3
 
 GitHub Actions (`.github/workflows/release.yml`) builds the image for x86 and ARM, publishes it as
 `ghcr.io/playfish-org/playfish-server:1.2.3` and `:latest`, and makes the release for the tag.
-The Android TV app has its own releases (`playfish-tv-…`, see its README).
+The same run builds the Apple TV app and uploads it to TestFlight, and the release links to it
+(once its Apple setup is done: [apps/playfish-tvos](apps/playfish-tvos/README.md)). The Android TV app
+has its own releases (`playfish-tv-…`, see its README).
 
 ## Develop
 

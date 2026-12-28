@@ -1,0 +1,118 @@
+# .github/workflows/appletv.yml
+# Playfish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# The Apple TV app for a release: built and signed on GitHub's Macs, uploaded to TestFlight.
+
+# Run by release.yml for each version tag (and by hand: Actions → Apple TV → Run workflow, with a
+# tag). An Apple TV only installs apps from the App Store, TestFlight or Xcode, so the release
+# links to TestFlight instead of attaching a file.
+#
+# Needs (see apps/playfish-tvos/README.md, "Releases on TestFlight"), until then it's skipped:
+#   variable APPLE_TEAM_ID        the Apple Developer team
+#   secrets  APPSTORE_KEY_ID, APPSTORE_ISSUER_ID, APPSTORE_KEY_P8
+#                                 an App Store Connect API key (Admin: Xcode makes the signing
+#                                 certificate and profile with it)
+#   variable TESTFLIGHT_GROUP     (optional) the external testing group each build goes to
+#   variable TESTFLIGHT_URL       (optional) its public link, for the release notes
+name: Apple TV
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The version tag to build the Apple TV app for (v1.2.3)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  testflight:
+    if: vars.APPLE_TEAM_ID != ''
+    runs-on: macos-15
+    env:
+      TAG: ${{ inputs.tag }}
+      TEAM: ${{ vars.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      ISSUER: ${{ secrets.APPSTORE_ISSUER_ID }}
+    defaults:
+      run:
+        working-directory: apps/playfish-tvos
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Version and build number
+        run: |
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          # (Has to go up with every upload, whichever workflow made it.)
+          echo "BUILD=$(date -u +%Y%m%d).$(date -u +%H%M)" >> "$GITHUB_ENV"
+      - name: The App Store Connect API key
+        run: |
+          key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          printf '%s\n' "$KEY_P8" > "$key"
+          echo "KEY_PATH=$key" >> "$GITHUB_ENV"
+          python3 -c 'import json, os; print(json.dumps({"key_id": os.environ["KEY_ID"], "issuer_id": os.environ["ISSUER"], "key": os.environ["KEY_P8"], "in_house": False}))' > "$RUNNER_TEMP/asc.json"
+        env:
+          KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+      - name: The Xcode project (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen
+      - name: Build and sign
+        run: |
+          xcodebuild archive -project Playfish.xcodeproj -scheme Playfish -destination 'generic/platform=tvOS' \
+            -archivePath "$RUNNER_TEMP/Playfish.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
+            | tail -n 40
+          test -d "$RUNNER_TEMP/Playfish.xcarchive"
+      - name: Export for App Store Connect
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>destination</key><string>export</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Playfish.xcarchive" -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
+            | tail -n 20
+          ls "$RUNNER_TEMP"/export/*.ipa
+      - name: Upload to TestFlight
+        run: |
+          ipa=$(ls "$RUNNER_TEMP"/export/*.ipa)
+          args=(--ipa "$ipa" --api_key_path "$RUNNER_TEMP/asc.json" --app_platform appletvos --changelog "Playfish $VERSION.")
+          # To the public group too when there is one (Apple reviews each version for it first).
+          if [ -n "$GROUP" ]; then args+=(--distribute_external true --groups "$GROUP" --notify_external_testers true); else args+=(--skip_waiting_for_build_processing true); fi
+          command -v fastlane >/dev/null || gem install fastlane --no-document
+          fastlane pilot upload "${args[@]}"
+        env:
+          GROUP: ${{ vars.TESTFLIGHT_GROUP }}
+      - name: The release links to TestFlight
+        if: vars.TESTFLIGHT_URL != ''
+        run: |
+          section="## Apple TV
+
+          [Playfish on TestFlight]($URL): open the link on an iPhone or iPad, or install TestFlight on the
+          Apple TV and accept the invitation there. Updates arrive through TestFlight."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            notes=$(gh release view "$TAG" --json body --jq .body)
+            case "$notes" in *"$URL"*) ;; *) gh release edit "$TAG" --notes "$notes"$'\n\n'"$section" ;; esac
+          else
+            gh release create "$TAG" --verify-tag --title "Playfish $VERSION" --notes "$section"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          URL: ${{ vars.TESTFLIGHT_URL }}

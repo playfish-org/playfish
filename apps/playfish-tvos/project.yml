@@ -19,6 +19,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.playfish.tv
+        # (A release sets both: the version from Cargo.toml, the build number from the run.)
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
@@ -37,3 +38,5 @@ targets:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Playfish plays videos from your Playfish server on your network.
+        # Only standard encryption (HTTPS): TestFlight and the App Store then don't ask each build.
+        ITSAppUsesNonExemptEncryption: false
