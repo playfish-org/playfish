@@ -69,8 +69,7 @@ jobs:
         run: |
           xcodebuild archive -project Playfish.xcodeproj -scheme Playfish -destination 'generic/platform=tvOS' \
             -archivePath "$RUNNER_TEMP/Playfish.xcarchive" \
-            DEVELOPMENT_TEAM="$TEAM" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
-            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
+            DEVELOPMENT_TEAM="$TEAM" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" CODE_SIGNING_ALLOWED=NO \
             | tail -n 40
           test -d "$RUNNER_TEMP/Playfish.xcarchive"
       - name: Export for App Store Connect

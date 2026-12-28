@@ -89,3 +89,20 @@ Once, with the Apple Developer account:
 From then on, each release goes to that group by itself (Apple reviews each new version for it,
 usually within a day) and the release notes link to it. TestFlight builds expire after 90 days, so
 a release at least that often keeps it installable.
+
+### Building on a Mac instead
+
+When GitHub has no Mac free (the job then fails with "not acquired by Runner"), build and upload
+from a Mac with Xcode (a release, not a beta) and xcodegen:
+
+```sh
+mkdir -p -m 700 ~/.appstoreconnect
+mv ~/Downloads/AuthKey_XXXXXXXXXX.p8 ~/.appstoreconnect/ && chmod 600 ~/.appstoreconnect/AuthKey_*.p8
+printf 'APPSTORE_KEY_ID=%s\nAPPSTORE_ISSUER_ID=%s\n' XXXXXXXXXX <issuer id> > ~/.appstoreconnect/playfish.env
+chmod 600 ~/.appstoreconnect/playfish.env
+
+apps/playfish-tvos/testflight.sh v1.2.3
+```
+
+It builds that tag, uploads it and links the release to TestFlight, as the workflow does. (It
+doesn't send the build to the external group: add it there in TestFlight.)
