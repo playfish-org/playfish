@@ -70,7 +70,7 @@ struct SignInView: View {
         VStack(spacing: 30) {
             PlayfishMark()
             Text("Sign in").font(.title).bold()
-            Text("Use your Blofish account.").foregroundStyle(.secondary)
+            Text("Use your Playfish account.").foregroundStyle(.secondary)
             TextField("Username", text: $username)
                 .textContentType(.username)
                 .frame(width: 700)

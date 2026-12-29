@@ -4,12 +4,13 @@
 //
 // Playfish server entry point: wiring, configuration and startup.
 
-//! Playfish: plays the library Blofish gathers. It reads the library from Blofish with an API
-//! key (keeping a copy of the lists, updated from Blofish's change feed), signs people in with
-//! their Blofish accounts, streams the files from the same /data Blofish sees, and remembers
-//! where each person is in what they watch.
+//! Playfish: plays a media library. The library is Blofish's (read with an API key, keeping a
+//! copy of the lists, updated from Blofish's change feed) or Playfish's own (media folders it
+//! scans itself, local/). It signs people in with Playfish's own accounts, streams the files, and
+//! remembers where each person is in what they watch.
 
 mod access;
+mod accounts;
 mod admin;
 mod analysis;
 mod api;
@@ -17,10 +18,13 @@ mod db;
 mod error;
 mod fingerprint;
 mod hwaccel;
+mod libraries;
 mod library;
 mod lists;
+mod local;
 mod playing;
 mod profiles;
+mod source;
 mod state;
 mod static_files;
 mod stream;

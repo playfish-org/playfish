@@ -6,7 +6,7 @@
 
 [package]
 name = "playfish-server"
-description = "Playfish: plays the library Blofish gathers"
+description = "Playfish: plays your media folders, or the library Blofish gathers"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
@@ -16,6 +16,9 @@ publish.workspace = true
 libfish-model.workspace = true
 blofish-client.workspace = true
 libfish-images = { workspace = true, features = ["axum"] }
+libfish-scan.workspace = true
+reqwest.workspace = true
+futures = "0.3"
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -29,6 +32,7 @@ chrono.workspace = true
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
 axum-extra = { version = "0.10", features = ["cookie"] }
 cookie = "0.18"
+argon2 = "0.5"
 rand = "0.8"
 rust-embed = "8"
 mime_guess = "2"

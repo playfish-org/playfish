@@ -29,6 +29,7 @@ import About, { LaunchUpdate, openAbout, useAboutOpen } from "./About";
 // The admin's pages, fetched when first opened (most people never do).
 const SettingsPage = lazy(() => import("./SettingsPage"));
 const UsersPage = lazy(() => import("./AdminPages").then((m) => ({ default: m.UsersPage })));
+const LibrariesPage = lazy(() => import("./AdminPages").then((m) => ({ default: m.LibrariesPage })));
 const NowPlayingPage = lazy(() => import("./AdminPages").then((m) => ({ default: m.NowPlayingPage })));
 
 export default function App() {
@@ -48,8 +49,8 @@ export default function App() {
   if (status.isPending) return <Loading />;
   if (status.isError) return <div className="auth-shell"><div className="auth-card"><h1>Playfish can't start</h1><p className="muted">{String(status.error)}</p></div></div>;
   const s = status.data;
-  if (!s.configured) return <Setup suggestedUrl={s.blofish_url} />;
-  if (!s.user) return <Login />;
+  if (!s.configured) return <Setup suggestedUrl={s.blofish_url} firstAdmin={!s.has_accounts} tmdbKeyGiven={s.tmdb_key_given} />;
+  if (!s.user) return <Login source={s.source} />;
   if (s.needs_profile) return <ProfilePicker />;
   if (back !== s.user.user_id) return null; // (a moment: the database answers in milliseconds)
   return (
@@ -72,6 +73,7 @@ export default function App() {
         {s.user.role === "admin" && <Route path="/settings" element={<SettingsPage />} />}
         {s.user.role === "admin" && <Route path="/admin/users" element={<UsersPage />} />}
         {s.user.role === "admin" && <Route path="/admin/playing" element={<NowPlayingPage />} />}
+        {s.user.role === "admin" && <Route path="/admin/libraries" element={<LibrariesPage />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
@@ -166,6 +168,10 @@ function Layout({ user }: { user: User }) {
               <NavLink to="/admin/users" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
                 {Icons.user}
                 <span>Users</span>
+              </NavLink>
+              <NavLink to="/admin/libraries" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+                {Icons.grid}
+                <span>Libraries</span>
               </NavLink>
               <NavLink to="/settings" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
                 {Icons.settings}

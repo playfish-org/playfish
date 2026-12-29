@@ -5,7 +5,7 @@
 // Per-person viewing limits: allowed libraries and maximum age rating.
 
 //! What each person may watch: which libraries, and up to which age rating, like Plex's
-//! restriction profiles. Admins (in Blofish) may watch everything. The limits are kept on the
+//! restriction profiles. Admins may watch everything. The limits are kept on the
 //! server: lists leave out what someone may not see, and details, streams and conversions of
 //! it are refused.
 
@@ -25,17 +25,20 @@ pub struct Access {
     pub allow_unrated: bool,
     /// The best quality they get (lower ones convert).
     pub max_quality: Quality,
+    /// Libraries kept to other people (in the library's own settings, not the person's).
+    #[serde(skip)]
+    pub blocked: Vec<i64>,
 }
 
 impl Default for Access {
     fn default() -> Self {
-        Access { libraries: None, max_level: 4, allow_unrated: false, max_quality: Quality::Original }
+        Access { libraries: None, max_level: 4, allow_unrated: false, max_quality: Quality::Original, blocked: vec![] }
     }
 }
 
 impl Access {
     pub fn unlimited(&self) -> bool {
-        self.libraries.is_none() && self.max_level >= 4
+        self.libraries.is_none() && self.max_level >= 4 && self.blocked.is_empty()
     }
 
     /// Whether a title with this age rating may be watched.
@@ -90,6 +93,7 @@ pub async fn of(db: &SqlitePool, user_id: i64, role: &str) -> sqlx::Result<Acces
             max_level: level.clamp(1, 4) as u8,
             allow_unrated: unrated,
             max_quality: serde_json::from_value(serde_json::Value::String(quality)).unwrap_or_default(),
+            blocked: vec![],
         },
     })
 }
@@ -97,11 +101,20 @@ pub async fn of(db: &SqlitePool, user_id: i64, role: &str) -> sqlx::Result<Acces
 /// The limits for whoever is watching: an account's, or a profile's combined with its account's
 /// (a profile is never allowed more than its account).
 pub async fn for_user(db: &SqlitePool, u: &crate::api::User) -> sqlx::Result<Access> {
-    let account = of(db, u.account_id, &u.account_role).await?;
+    let mut account = of(db, u.account_id, &u.account_role).await?;
+    account.blocked = blocked(db, u.account_id, &u.account_role).await?;
     if u.main {
         return Ok(account);
     }
     Ok(stricter(&account, &of(db, u.user_id, "user").await?))
+}
+
+/// The libraries kept to other people than this account (admins: none). Its profiles go with it.
+pub async fn blocked(db: &SqlitePool, account_id: i64, role: &str) -> sqlx::Result<Vec<i64>> {
+    if role == "admin" {
+        return Ok(vec![]);
+    }
+    Ok(crate::libraries::all(db).await?.into_iter().filter(|l| !l.may_watch(account_id)).map(|l| l.library_id).collect())
 }
 
 /// Both sets of limits at once.
@@ -114,7 +127,10 @@ pub fn stricter(a: &Access, b: &Access) -> Access {
     let unrated_ok = |x: &Access| x.max_level >= 4 || x.allow_unrated;
     let max_level = a.max_level.min(b.max_level);
     // (Without an age limit, unrated titles are shown anyway: kept as the default says.)
-    Access { libraries, max_level, allow_unrated: max_level < 4 && unrated_ok(a) && unrated_ok(b), max_quality: a.max_quality.worse(b.max_quality) }
+    let mut blocked: Vec<i64> = a.blocked.iter().chain(&b.blocked).copied().collect();
+    blocked.sort_unstable();
+    blocked.dedup();
+    Access { libraries, max_level, allow_unrated: max_level < 4 && unrated_ok(a) && unrated_ok(b), max_quality: a.max_quality.worse(b.max_quality), blocked }
 }
 
 pub async fn save(db: &SqlitePool, user_id: i64, a: &Access) -> sqlx::Result<()> {
@@ -136,45 +152,34 @@ pub async fn save(db: &SqlitePool, user_id: i64, a: &Access) -> sqlx::Result<()>
     Ok(())
 }
 
-/// Notes a sign-in (who, and their role in Blofish now).
-pub async fn seen(db: &SqlitePool, user_id: i64, username: &str, role: &str) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO people (user_id, username, role, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (user_id) DO UPDATE SET username = excluded.username, role = excluded.role, last_seen = excluded.last_seen",
-    )
-    .bind(user_id)
-    .bind(username)
-    .bind(role)
-    .bind(crate::db::now())
-    .bind(crate::db::now())
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
 /// What someone may see of the library copy.
 pub struct View<'a> {
     access: &'a Access,
     /// Root folder → library.
     library_of: HashMap<i64, i64>,
     allowed_libraries: Option<HashSet<i64>>,
+    blocked: HashSet<i64>,
 }
 
 impl<'a> View<'a> {
     pub fn new(access: &'a Access, snap: &Snapshot) -> Self {
         let library_of = snap.libraries.iter().flat_map(|l| l.root_folders.iter().map(move |r| (r.id, l.id))).collect();
-        View { access, library_of, allowed_libraries: access.libraries.as_ref().map(|l| l.iter().copied().collect()) }
+        View {
+            access,
+            library_of,
+            allowed_libraries: access.libraries.as_ref().map(|l| l.iter().copied().collect()),
+            blocked: access.blocked.iter().copied().collect(),
+        }
     }
 
     pub fn library_ok(&self, library_id: i64) -> bool {
-        self.allowed_libraries.as_ref().is_none_or(|l| l.contains(&library_id))
+        !self.blocked.contains(&library_id) && self.allowed_libraries.as_ref().is_none_or(|l| l.contains(&library_id))
     }
 
     fn folder_ok(&self, root_folder_id: i64) -> bool {
-        match (&self.allowed_libraries, self.library_of.get(&root_folder_id)) {
-            (None, _) => true,
-            (Some(l), Some(lib)) => l.contains(lib),
-            (Some(_), None) => false,
+        match self.library_of.get(&root_folder_id) {
+            Some(lib) => self.library_ok(*lib),
+            None => self.allowed_libraries.is_none() && self.blocked.is_empty(),
         }
     }
 
@@ -216,11 +221,12 @@ mod tests {
 
     #[test]
     fn stricter_of_two() {
-        let account = Access { libraries: Some(vec![1, 2, 3]), max_level: 3, allow_unrated: true, max_quality: Quality::P1080 };
-        let kid = Access { libraries: Some(vec![2, 3, 4]), max_level: 2, allow_unrated: false, max_quality: Quality::Original };
+        let account = Access { libraries: Some(vec![1, 2, 3]), max_level: 3, allow_unrated: true, max_quality: Quality::P1080, blocked: vec![9] };
+        let kid = Access { libraries: Some(vec![2, 3, 4]), max_level: 2, allow_unrated: false, max_quality: Quality::Original, blocked: vec![4] };
         let s = stricter(&account, &kid);
         assert_eq!(s.libraries, Some(vec![2, 3]));
         assert_eq!((s.max_level, s.allow_unrated, s.max_quality), (2, false, Quality::P1080));
+        assert_eq!(s.blocked, vec![4, 9]);
         assert_eq!(stricter(&Access::default(), &Access::default()), Access::default());
         assert_eq!(stricter(&Access::default(), &kid), kid);
     }
@@ -233,5 +239,6 @@ mod tests {
         assert!(Access { allow_unrated: true, ..teen.clone() }.rating_ok(None));
         assert!(Access::default().rating_ok(Some("NC-17")) && Access::default().rating_ok(None));
         assert!(Access::default().unlimited() && !teen.unlimited());
+        assert!(!Access { blocked: vec![3], ..Default::default() }.unlimited());
     }
 }

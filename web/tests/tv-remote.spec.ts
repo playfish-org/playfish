@@ -4,7 +4,11 @@
 //
 // Playwright tests of TV remote navigation against a fake Playfish server.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+/** Playfish's version, as the page has it (vite.config.ts: Cargo.toml's). */
+const VERSION = /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(new URL("../../Cargo.toml", import.meta.url), "utf8"))![1];
 
 /*
  * Playfish with a TV remote: the arrow keys, OK and Back, as the Android TV app sends them.
@@ -49,6 +53,8 @@ export async function serve(
     backdrops?: (id: number) => string | null;
     movies?: number;
     slow?: () => number;
+    /** Libraries kept off Home (Admin → Libraries): 1 is Movies, 2 Series. */
+    offHome?: number[];
     /** The server's build (/api/about): the page's is "test-build" (playwright.config.ts). */
     build?: string;
     /** The Android TV app's releases on GitHub (none: nothing is asked of GitHub itself). */
@@ -63,9 +69,9 @@ export async function serve(
   // The Android TV app's bridge (Preferences then offers "Change Playfish's address…").
   await page.addInitScript(() => Object.assign(window, { PlayfishTV: { changeServer() {}, keepAwake() {}, watchNext(items: string) { (window as unknown as { watchNextGot: unknown }).watchNextGot = JSON.parse(items); }, appVersion: () => "0.3.0", installUpdate() { (window as unknown as { installed: number }).installed = ((window as unknown as { installed?: number }).installed ?? 0) + 1; }, checkForUpdate() { (window as unknown as { checked: number }).checked = ((window as unknown as { checked?: number }).checked ?? 0) + 1; } } }));
   const answers: Record<string, unknown> = {
-    "GET /about": { name: "Playfish", version: "0.1.0", build: opts.build ?? "test-build" },
+    "GET /about": { name: "Playfish", version: VERSION, build: opts.build ?? "test-build" },
     "GET /status": { configured: true, user, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false },
-    "GET /libraries": [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv")],
+    "GET /libraries": [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv")].map((l) => (opts.offHome ? { ...l, on_home: !opts.offHome.includes(l.id) } : l)),
     "GET /movies": Array.from({ length: opts.movies ?? 8 }, (_, i) => movie(i + 1, `Movie ${String(i + 1).padStart(3, "0")}`)),
     "GET /series": Array.from({ length: 8 }, (_, i) => ({ ...series(i + 1, `Series ${i + 1}`), backdrop_url: opts.backdrops?.(i + 1) ?? null })),
     "GET /artists": [],
@@ -174,11 +180,15 @@ for (const layout of ["on", "off"] as const) {
       // The end of the page, one press at a time: the switches, then the app's buttons (side by
       // side: Down lands on one, Left or Right reaches the other).
       const down = await walk(page, "ArrowDown");
-      expect(down.slice(-4, -1)).toEqual(switches);
+      expect(down.slice(-5, -2)).toEqual(switches);
       const buttons = ["button:Change Playfish's address…", "button:About Playfish"];
-      expect(buttons).toContain(down[down.length - 1]);
-      await page.keyboard.press(down[down.length - 1] === buttons[0] ? "ArrowRight" : "ArrowLeft");
-      expect(buttons.filter((b) => b !== down[down.length - 1])).toContain((await focused(page)).name);
+      expect(buttons).toContain(down[down.length - 2]);
+      expect(down[down.length - 1]).toBe("button:Change password…");
+      await page.keyboard.press("ArrowUp");
+      const onRow = (await focused(page)).name;
+      expect(buttons).toContain(onRow);
+      await page.keyboard.press(onRow === buttons[0] ? "ArrowRight" : "ArrowLeft");
+      expect(buttons.filter((b) => b !== onRow)).toContain((await focused(page)).name);
       // And back up the same way.
       const up = await walk(page, "ArrowUp");
       expect(up.slice(1, 4)).toEqual([switches[2], switches[1], switches[0]]);
@@ -259,6 +269,201 @@ test("Home: Down to the end of the page and Up to its top stay on the page", asy
     await page.keyboard.press(key);
     expect((await focused(page)).inMenu, `${key} at the end stays on the page`).toBe(false);
   }
+});
+
+test("a library kept off Home: none of its titles on Home, all of them in its own tab", async ({ page }) => {
+  await serve(page, { offHome: [2] });
+  await page.goto("/");
+  await page.locator(".media-card").first().waitFor();
+  await expect(page.locator(".media-card", { hasText: "Movie 001" }).first()).toBeVisible();
+  await expect(page.locator(".media-card", { hasText: /Series \d/ })).toHaveCount(0);
+  await page.goto("/library/series");
+  await expect(page.locator(".media-card", { hasText: "Series 1" }).first()).toBeVisible();
+});
+
+test("Admin → Libraries: keeping a library to the people chosen, and off Home", async ({ page }) => {
+  await serve(page, { layout: "off" });
+  const person = (user_id: number, username: string, role: string) => ({
+    user_id, username, role, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-01T00:00:00Z",
+    access: { libraries: null, max_level: 4, allow_unrated: false, max_quality: "original" }, blocked: [],
+  });
+  const saved: unknown[] = [];
+  // (Routes added later are asked first.)
+  await page.route((url) => url.pathname.startsWith("/api/admin/"), async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path === "/api/admin/users") return route.fulfill({ json: [person(1, "tester", "admin"), person(2, "alex", "user"), person(3, "sam", "user")] });
+    if (path === "/api/admin/libraries") return route.fulfill({ json: [{ library_id: 1, users: null, on_home: true }, { library_id: 2, users: null, on_home: true }] });
+    if (req.method() === "PUT" && path === "/api/admin/libraries/2") {
+      saved.push(req.postDataJSON());
+      return route.fulfill({ json: req.postDataJSON() });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto("/admin/libraries");
+  const row = page.getByRole("row", { name: /Series/ });
+  await expect(row).toContainText("Everyone");
+  await row.getByRole("button", { name: "Edit…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("alex")).toHaveCount(0);
+  await dialog.getByText("Only the people chosen").click();
+  // Admins aren't offered: they may watch every library.
+  await expect(dialog.getByText("tester")).toHaveCount(0);
+  await dialog.getByText("sam").click();
+  await dialog.getByText("Show its titles on Home").click();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(saved).toEqual([{ library_id: 2, users: [3], on_home: false }]);
+});
+
+/** Types into a text box as on the TV: OK first (the remote lands on it read-only). */
+async function typeIn(box: Locator, text: string) {
+  await box.focus();
+  await box.press("Enter");
+  await box.fill(text);
+}
+
+test("Admin → Users: adding an account, and editing one", async ({ page }) => {
+  await serve(page, { layout: "off" });
+  const person = (user_id: number, username: string, role: string, has_password = true) => ({
+    user_id, username, role, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-01T00:00:00Z", has_password,
+    access: { libraries: null, max_level: 4, allow_unrated: false, max_quality: "original" }, blocked: [],
+  });
+  let people = [person(1, "tester", "admin"), person(2, "alex", "user", false)];
+  const sent: [string, string, unknown][] = [];
+  await page.route((url) => url.pathname.startsWith("/api/admin/users"), async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (req.method() !== "GET") sent.push([req.method(), path, req.postDataJSON()]);
+    if (req.method() === "POST") people = [...people, person(3, "sam", "user")];
+    return route.fulfill({ json: people });
+  });
+  await page.goto("/admin/users");
+  // Someone from before Playfish had accounts: their Blofish password, until they sign in.
+  await expect(page.getByRole("row", { name: /alex/ })).toContainText("Blofish password");
+  await page.getByRole("button", { name: "Add user" }).click();
+  const dialog = page.getByRole("dialog");
+  await typeIn(dialog.getByLabel("Username"), "sam");
+  await typeIn(dialog.getByLabel(/^Password/), "secret1");
+  await dialog.getByRole("button", { name: "Add" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /sam/ })).toBeVisible();
+  // Your own account: no Delete, and the role stays.
+  await page.getByRole("row", { name: /tester/ }).getByRole("button", { name: "Edit…" }).click();
+  await expect(dialog.getByRole("button", { name: "Delete…" })).toHaveCount(0);
+  await expect(dialog.getByRole("radio", { name: /User/ })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("row", { name: /alex/ }).getByRole("button", { name: "Edit…" }).click();
+  await dialog.getByRole("radio", { name: /Admin/ }).check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([
+    ["POST", "/api/admin/users", { username: "sam", password: "secret1", role: "user" }],
+    ["PUT", "/api/admin/users/2", { role: "admin" }],
+  ]);
+});
+
+test("first setup makes Playfish's own admin account", async ({ page }) => {
+  await serve(page, { layout: "off" });
+  await page.route("**/api/status", (route) =>
+    route.fulfill({ json: { configured: false, source: null, has_accounts: false, tmdb_key_given: false, user: null, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false } }),
+  );
+  let body: unknown;
+  await page.route("**/api/setup", (route) => ((body = route.request().postDataJSON()), route.fulfill({ status: 400, json: { error: "stop here" } })));
+  await page.goto("/");
+  await page.getByText("Blofish", { exact: true }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await typeIn(page.getByLabel("Blofish's address"), "http://blofish:7979");
+  await typeIn(page.getByLabel("API key"), "bfk_x");
+  await typeIn(page.getByLabel("Your username"), "michael");
+  await typeIn(page.getByLabel(/^A password/), "secret1");
+  const connect = page.getByRole("button", { name: "Connect" });
+  await typeIn(page.getByLabel("The password again"), "secret2");
+  await expect(page.getByText("The two passwords aren't the same.")).toBeVisible();
+  await expect(connect).toBeDisabled();
+  await typeIn(page.getByLabel("The password again"), "secret1");
+  await connect.click();
+  await expect(page.getByText("stop here")).toBeVisible();
+  expect(body).toEqual({ source: "blofish", blofish_url: "http://blofish:7979", api_key: "bfk_x", username: "michael", password: "secret1" });
+});
+
+test("first setup without Blofish: Playfish's own media folders", async ({ page }) => {
+  await serve(page, { layout: "off" });
+  await page.route("**/api/status", (route) =>
+    route.fulfill({ json: { configured: false, source: null, has_accounts: false, tmdb_key_given: false, user: null, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false } }),
+  );
+  const tree: Record<string, string[]> = { "/": ["data", "etc"], "/data": ["movies", "music"], "/data/music": [] };
+  await page.route((url) => url.pathname === "/api/folders", (route) => {
+    const path = new URL(route.request().url()).searchParams.get("path") || "/";
+    const parent = path === "/" ? null : path.slice(0, path.lastIndexOf("/")) || "/";
+    return route.fulfill({ json: { path, parent, folders: tree[path] ?? [] } });
+  });
+  let body: unknown;
+  await page.route("**/api/setup", (route) => ((body = route.request().postDataJSON()), route.fulfill({ status: 400, json: { error: "stop here" } })));
+  await page.goto("/");
+  // My media folders is the first choice.
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Your media folders" })).toBeVisible();
+  await typeIn(page.getByLabel("Movies"), "/data/movies");
+  // Music: chosen by going through the server's folders.
+  const music = page.locator(".field", { has: page.getByLabel("Music") });
+  await music.getByRole("button", { name: "Browse…" }).click();
+  await music.getByRole("button", { name: "data/" }).click();
+  await music.getByRole("button", { name: "music/" }).click();
+  await expect(music.getByText("No folders in here.")).toBeVisible();
+  await music.getByRole("button", { name: "Use this folder" }).click();
+  await expect(page.getByLabel("Music")).toHaveValue("/data/music");
+  await expect(page.getByLabel("TMDB API key (optional)")).toBeVisible();
+  await typeIn(page.getByLabel("Your username"), "michael");
+  await typeIn(page.getByLabel(/^A password/), "secret1");
+  await typeIn(page.getByLabel("The password again"), "secret1");
+  await page.getByRole("button", { name: "Set up" }).click();
+  await expect(page.getByText("stop here")).toBeVisible();
+  expect(body).toEqual({
+    source: "local",
+    libraries: [
+      { name: "Movies", kind: "movie", folders: ["/data/movies"] },
+      { name: "Music", kind: "music", folders: ["/data/music"] },
+    ],
+    username: "michael",
+    password: "secret1",
+  });
+});
+
+test("Admin → Libraries: Playfish's own libraries, their folders and scans", async ({ page }) => {
+  await serve(page, { layout: "off" });
+  let libs = [{ id: 1, name: "Movies", kind: "movie", folders: ["/data/movies"] }];
+  const sent: [string, string, unknown][] = [];
+  await page.route((url) => url.pathname.startsWith("/api/admin/source") || url.pathname.startsWith("/api/admin/media-libraries") || url.pathname === "/api/admin/scan", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (req.method() !== "GET") sent.push([req.method(), path, req.postData() ? req.postDataJSON() : null]);
+    if (path === "/api/admin/source")
+      return route.fulfill({
+        json: { kind: "local", blofish_url: null, tmdb: { key_set: false, key_given: false, region: "US" }, scanning: false, last_scan: { at: new Date().toISOString(), report: { added: 3, updated: 0, removed: 0, matched: 0, problems: [] } } },
+      });
+    if (path === "/api/admin/scan") return route.fulfill({ status: 202 });
+    if (req.method() === "POST") libs = [...libs, { id: 2, ...req.postDataJSON() }];
+    return route.fulfill({ json: libs });
+  });
+  await page.goto("/admin/libraries");
+  await expect(page.getByText("/data/movies")).toBeVisible();
+  await expect(page.getByText(/3 added, 0 updated, 0 removed/)).toBeVisible();
+  await expect(page.getByText(/Without a TMDB key/)).toBeVisible();
+  await page.getByRole("button", { name: "Add library" }).click();
+  const dialog = page.getByRole("dialog");
+  await typeIn(dialog.getByLabel("Name"), "Kids");
+  await dialog.getByText("Series", { exact: true }).click();
+  await typeIn(dialog.getByLabel("Folder", { exact: true }), "/data/kids");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("/data/kids")).toBeVisible();
+  await page.getByRole("button", { name: "Scan now" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent).toEqual([
+    ["POST", "/api/admin/media-libraries", { name: "Kids", kind: "tv", folders: ["/data/kids"] }],
+    ["POST", "/api/admin/scan", null],
+  ]);
 });
 
 test("a text box: Left at the start of it moves on, not out to somewhere odd", async ({ page }) => {
@@ -610,7 +815,7 @@ test("About from Preferences with the remote: the versions, up to date, and Back
   await page.keyboard.press("Enter");
   const about = page.getByRole("dialog", { name: "Playfish" });
   await expect(about).toBeVisible();
-  await expect(about.getByText("Version 0.1.0")).toBeVisible();
+  await expect(about.getByText(`Version ${VERSION}`)).toBeVisible();
   await expect(about.getByText("Android TV app 0.3.0")).toBeVisible();
   await expect(about.getByRole("status")).toHaveText(/Up to date/);
   await expect(about.getByRole("button", { name: "Update" })).toHaveCount(0);

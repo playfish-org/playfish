@@ -53,6 +53,15 @@ final class Store: ObservableObject {
         nextUp = (try? await next) ?? []
     }
 
+    /// Movies and series for Home's rows: not those of libraries kept off Home.
+    var homeMovies: [Movie] { onHome(movies, folder: \.rootFolderId) }
+    var homeSeries: [Series] { onHome(series, folder: \.rootFolderId) }
+
+    private func onHome<T>(_ items: [T], folder: (T) -> Int) -> [T] {
+        let off = Set(libraries.filter { $0.onHome == false }.flatMap { $0.rootFolders.map(\.id) })
+        return off.isEmpty ? items : items.filter { !off.contains(folder($0)) }
+    }
+
     func inLibrary<T>(_ lib: Library, _ items: [T], folder: (T) -> Int) -> [T] {
         let folders = Set(lib.rootFolders.map(\.id))
         return items.filter { folders.contains(folder($0)) }
@@ -146,7 +155,7 @@ struct HomeView: View {
                     }
                 }
                 Shelf(title: "Recently added movies") {
-                    ForEach(store.movies.filter { $0.file != nil }.sorted { $0.addedAt > $1.addedAt }.prefix(20)) { m in
+                    ForEach(store.homeMovies.filter { $0.file != nil }.sorted { $0.addedAt > $1.addedAt }.prefix(20)) { m in
                         NavigationLink(value: m.id) {
                             PosterCard(title: m.title, subtitle: m.year.map(String.init) ?? "", poster: m.posterUrl, watched: store.progress["movie:\(m.id)"]?.watched ?? false)
                         }
@@ -154,7 +163,7 @@ struct HomeView: View {
                     }
                 }
                 Shelf(title: "Recently added series") {
-                    ForEach(store.series.filter { $0.episodeFileCount > 0 }.sorted { $0.addedAt > $1.addedAt }.prefix(20)) { s in
+                    ForEach(store.homeSeries.filter { $0.episodeFileCount > 0 }.sorted { $0.addedAt > $1.addedAt }.prefix(20)) { s in
                         NavigationLink(value: SeriesRef(id: s.id)) {
                             PosterCard(title: s.title, subtitle: "\(s.episodeFileCount) episodes", poster: s.posterUrl)
                         }

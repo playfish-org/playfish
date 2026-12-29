@@ -2,24 +2,30 @@
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// Admin API: people and their limits, transcoder settings and current streams.
+// Admin API: people and their limits, library settings, transcoder settings and current streams.
 
-//! Admin pages' API: people and what they may watch, the transcoder's settings, and what's
-//! playing now.
+//! Admin pages' API: accounts (made, renamed, given a new password or role, deleted) and what
+//! each may watch, who may watch each library and whether it's
+//! on Home, the transcoder's settings, and what's playing now.
 
 use crate::access::{self, Access};
+use crate::accounts;
 use crate::api::{CurrentUser, User};
 use crate::error::{AppError, AppResult, bad};
+use crate::libraries::{self, LibrarySettings};
 use crate::state::{AppState, PRESETS, Transcoder};
 use axum::extract::{Path, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/admin/users", get(users))
+        .route("/admin/users", get(users).post(add_user))
+        .route("/admin/users/{id}", put(edit_user).delete(remove_user))
         .route("/admin/users/{id}/access", put(set_access))
+        .route("/admin/libraries", get(library_settings))
+        .route("/admin/libraries/{id}", put(set_library))
         .route("/admin/transcoder", get(transcoder).put(set_transcoder))
         .route("/admin/playing", get(playing))
         .route("/admin/playing/{key}/stop", post(stop))
@@ -36,16 +42,26 @@ struct Person {
     role: String,
     first_seen: String,
     last_seen: String,
+    /// Has a Playfish password (people from before Playfish had accounts get theirs, their
+    /// Blofish one, the next time they sign in).
+    has_password: bool,
     #[sqlx(skip)]
     access: Access,
+    /// Libraries kept to other people (in the libraries' settings).
+    #[sqlx(skip)]
+    blocked: Vec<i64>,
 }
 
 async fn users(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Person>>> {
     admin(&u)?;
-    let mut people: Vec<Person> =
-        sqlx::query_as("SELECT user_id, username, role, first_seen, last_seen FROM people ORDER BY username COLLATE NOCASE").fetch_all(&s.db).await?;
+    let mut people: Vec<Person> = sqlx::query_as(
+        "SELECT user_id, username, role, first_seen, last_seen, password_hash IS NOT NULL AS has_password FROM people ORDER BY username COLLATE NOCASE",
+    )
+    .fetch_all(&s.db)
+    .await?;
     for p in &mut people {
         p.access = access::of(&s.db, p.user_id, &p.role).await?;
+        p.blocked = access::blocked(&s.db, p.user_id, &p.role).await?;
     }
     Ok(Json(people))
 }
@@ -58,10 +74,106 @@ async fn set_access(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path
     let role: Option<String> = sqlx::query_scalar("SELECT role FROM people WHERE user_id = ?").bind(id).fetch_optional(&s.db).await?;
     match role.as_deref() {
         None => return Err(AppError::NotFound),
-        Some("admin") => return Err(bad("admins can watch everything; make them a user in Blofish to set limits")),
+        Some("admin") => return Err(bad("admins can watch everything; make them a user to set limits")),
         _ => {}
     }
     access::save(&s.db, id, &b).await?;
+    Ok(Json(b))
+}
+
+#[derive(Deserialize)]
+struct NewUser {
+    username: String,
+    password: String,
+    #[serde(default = "user_role")]
+    role: String,
+}
+
+fn user_role() -> String {
+    "user".into()
+}
+
+async fn add_user(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<NewUser>) -> AppResult<Json<Vec<Person>>> {
+    admin(&u)?;
+    let a = accounts::create(&s.db, &b.username, &b.password, &b.role).await?;
+    tracing::info!("{} made an account for {} ({})", u.account_name, a.username, a.role);
+    users(State(s), CurrentUser(u)).await
+}
+
+#[derive(Deserialize)]
+struct EditUser {
+    username: Option<String>,
+    role: Option<String>,
+    password: Option<String>,
+}
+
+async fn edit_user(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, Json(b): Json<EditUser>) -> AppResult<Json<Vec<Person>>> {
+    admin(&u)?;
+    let role: String = sqlx::query_scalar("SELECT role FROM people WHERE user_id = ?").bind(id).fetch_optional(&s.db).await?.ok_or(AppError::NotFound)?;
+    if let Some(name) = &b.username {
+        let name = accounts::check_username(name)?;
+        let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM people WHERE username = ? COLLATE NOCASE AND user_id != ?)")
+            .bind(name)
+            .bind(id)
+            .fetch_one(&s.db)
+            .await?;
+        if taken {
+            return Err(bad(format!("there's already someone called {name}")));
+        }
+        sqlx::query("UPDATE people SET username = ? WHERE user_id = ?").bind(name).bind(id).execute(&s.db).await?;
+    }
+    if let Some(new) = &b.role {
+        if !matches!(new.as_str(), "admin" | "user") {
+            return Err(bad("the role is admin or user"));
+        }
+        if role == "admin" && new == "user" && accounts::admins(&s.db).await? <= 1 {
+            return Err(bad("Playfish needs an admin: make someone else one first"));
+        }
+        sqlx::query("UPDATE people SET role = ? WHERE user_id = ?").bind(new).bind(id).execute(&s.db).await?;
+    }
+    if let Some(p) = &b.password {
+        accounts::set_password(&s.db, id, p).await?;
+        // (Signed out everywhere else: whoever knew the old one.)
+        sqlx::query("DELETE FROM sessions WHERE user_id = ? AND user_id != ?").bind(id).bind(u.account_id).execute(&s.db).await?;
+    }
+    users(State(s), CurrentUser(u)).await
+}
+
+async fn remove_user(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Vec<Person>>> {
+    admin(&u)?;
+    if id == u.account_id {
+        return Err(bad("you can't delete your own account"));
+    }
+    let name: String = sqlx::query_scalar("SELECT username FROM people WHERE user_id = ?").bind(id).fetch_optional(&s.db).await?.ok_or(AppError::NotFound)?;
+    accounts::delete(&s.db, id).await?;
+    tracing::info!("{} deleted {name}'s account", u.account_name);
+    users(State(s), CurrentUser(u)).await
+}
+
+/// Every library's settings (those not set yet: everyone, on Home).
+async fn library_settings(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<LibrarySettings>>> {
+    admin(&u)?;
+    let set = libraries::all(&s.db).await?;
+    let snap = s.snapshot().await;
+    Ok(Json(snap.libraries.iter().map(|l| set.iter().find(|x| x.library_id == l.id).cloned().unwrap_or_else(|| LibrarySettings::everyone(l.id))).collect()))
+}
+
+async fn set_library(
+    State(s): State<AppState>,
+    CurrentUser(u): CurrentUser,
+    Path(id): Path<i64>,
+    Json(mut b): Json<LibrarySettings>,
+) -> AppResult<Json<LibrarySettings>> {
+    admin(&u)?;
+    if !s.snapshot().await.libraries.iter().any(|l| l.id == id) {
+        return Err(AppError::NotFound);
+    }
+    b.library_id = id;
+    if let Some(users) = &mut b.users {
+        users.sort_unstable();
+        users.dedup();
+    }
+    libraries::save(&s.db, &b).await?;
     Ok(Json(b))
 }
 

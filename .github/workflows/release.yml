@@ -8,8 +8,10 @@
 #   git tag v1.2.3 && git push origin v1.2.3
 # The image is built on GitHub's own x86 and ARM machines (ARM under emulation would take hours:
 # ffmpeg is built from source), published as ghcr.io/playfish-org/playfish-server:1.2.3 and
-# :latest, and the release for the tag lists it. (The Android TV app has its own releases,
-# playfish-tv-<version>: apps/playfish-androidtv/release.sh.)
+# :latest, and the release for the tag lists it. The image has a TMDB key built in (for Playfish's
+# own library) when the repository has the secret PLAYFISH_TMDB_API_KEY; a key entered in Playfish
+# still wins. (The Android TV app has its own releases, playfish-tv-<version>:
+# apps/playfish-androidtv/release.sh.)
 name: Release
 
 on:
@@ -76,7 +78,9 @@ jobs:
           context: .
           file: apps/playfish-server/Dockerfile
           platforms: linux/${{ matrix.arch }}
-          build-args: FISH_BUILD=${{ needs.check.outputs.build }}
+          build-args: |
+            FISH_BUILD=${{ needs.check.outputs.build }}
+            PLAYFISH_TMDB_API_KEY=${{ secrets.PLAYFISH_TMDB_API_KEY }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.title=Playfish

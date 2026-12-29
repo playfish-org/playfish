@@ -41,7 +41,7 @@ struct Profile {
     has_pin: bool,
     /// The account's own profile (manages the others; its limits are the account's).
     main: bool,
-    /// Limits (the main profile's are the account's, set by a Blofish admin).
+    /// Limits (the main profile's are the account's, set by an admin).
     access: Access,
 }
 
@@ -109,7 +109,7 @@ async fn create(State(s): State<AppState>, CurrentUser(u): CurrentUser, jar: Coo
     if count >= 12 {
         return Err(bad("an account can have up to 12 profiles"));
     }
-    // Negative ids: never a Blofish user's.
+    // Negative ids: never an account's.
     let id: i64 = sqlx::query_scalar("SELECT MIN(-1, COALESCE(MIN(id), 0) - 1) FROM profiles").fetch_one(&s.db).await?;
     sqlx::query("INSERT INTO profiles (id, account_id, name, color, created_at) VALUES (?, ?, ?, ?, ?)")
         .bind(id)
@@ -181,7 +181,7 @@ async fn update(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id)
     }
     if let Some(a) = &b.access {
         if id == u.account_id {
-            return Err(bad("the main profile's limits are the account's, set by a Blofish admin in Playfish's Users page"));
+            return Err(bad("the main profile's limits are the account's, set by an admin in the Users page"));
         }
         check_access(a)?;
         access::save(&s.db, id, a).await?;

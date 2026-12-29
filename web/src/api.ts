@@ -37,7 +37,7 @@ async function request<R>(method: string, path: string, body?: unknown): Promise
 
 const get = <R>(path: string) => request<R>("GET", path);
 
-/** Who's watching: a profile (the account's main one, or another) of the Blofish account signed in. */
+/** Who's watching: a profile (the account's main one, or another) of the Playfish account signed in. */
 export interface User {
   user_id: number; username: string; role: "admin" | "user";
   account_id: number; account_name: string; account_role: "admin" | "user";
@@ -45,6 +45,9 @@ export interface User {
 }
 export interface Status {
   configured: boolean;
+  source: LibrarySource | null;   // where the library comes from
+  has_accounts: boolean;   // else setup makes the first admin
+  tmdb_key_given: boolean;   // a TMDB key comes with Playfish: setup needn't ask
   user: User | null;
   blofish_url: string;
   library_updated_at: string | null;
@@ -52,6 +55,22 @@ export interface Status {
   needs_profile: boolean;   // signed in, but "Who's watching?" first
 }
 export type PlayKind = "movie" | "episode" | "track";
+/** Blofish's library, or Playfish's own folders. */
+export type LibrarySource = "blofish" | "local";
+/** A library of Playfish's own: a name, a kind and media folders on the server. */
+export interface MediaLibrary { id: number; name: string; kind: "movie" | "tv" | "music"; folders: string[] }
+export interface ScanReport { added: number; updated: number; removed: number; matched: number; problems: string[] }
+export interface SourceInfo {
+  kind: LibrarySource | null;
+  blofish_url: string | null;
+  tmdb: { key_set: boolean; key_given: boolean; region: string };
+  scanning: boolean;
+  last_scan: { at: string; report: ScanReport } | null;
+}
+export interface Folders { path: string; parent: string | null; folders: string[] }
+export type SetupRequest =
+  | { source: "blofish"; blofish_url: string; api_key: string; username: string; password: string }
+  | { source: "local"; libraries: Omit<MediaLibrary, "id">[]; tmdb_api_key?: string; username: string; password: string };
 export interface Progress {
   kind: PlayKind; item_id: number; position: number; duration: number; watched: boolean;
   title: string; subtitle: string; poster_url: string | null; series_id: number | null; updated_at: string;
@@ -136,7 +155,11 @@ export interface PlaylistDetail extends Playlist { entries: PlaylistEntry[] }
 export type NewEntry = Omit<PlaylistEntry, "id">;
 
 export interface Access { libraries: number[] | null; max_level: 1 | 2 | 3 | 4; allow_unrated: boolean; max_quality: Quality }
-export interface Person { user_id: number; username: string; role: "admin" | "user"; first_seen: string; last_seen: string; access: Access }
+export interface Person { user_id: number; username: string; role: "admin" | "user"; first_seen: string; last_seen: string; has_password: boolean; access: Access; blocked: number[] }
+/** A library, with whether its titles are on the Home screen (Playfish's setting). */
+export type PlayfishLibrary = Library & { on_home: boolean };
+/** Who may watch a library (null: everyone; admins always may) and whether it's on Home. */
+export interface LibrarySettings { library_id: number; users: number[] | null; on_home: boolean }
 export interface Transcoder { max_conversions: number; preset: string; crf: number; ahead_minutes: number; previews: boolean; markers: boolean }
 export interface Stream {
   key: string; user_id: number; username: string; kind: PlayKind; item_id: number;
@@ -155,10 +178,11 @@ export interface NextUp { series_id: number; series_title: string; poster_url: s
 
 export const api = {
   status: () => get<Status>("/status"),
-  setup: (b: { blofish_url: string; api_key: string; username: string; password: string }) => request<User>("POST", "/setup", b),
+  setup: (b: SetupRequest) => request<User>("POST", "/setup", b),
+  folders: (path: string) => get<Folders>(`/folders?path=${encodeURIComponent(path)}`),
   login: (username: string, password: string) => request<User>("POST", "/auth/login", { username, password }),
   logout: () => request<void>("POST", "/auth/logout"),
-  libraries: () => get<Library[]>("/libraries"),
+  libraries: () => get<PlayfishLibrary[]>("/libraries"),
   movies: () => get<Movie[]>("/movies"),
   series: () => get<Series[]>("/series"),
   artists: () => get<Artist[]>("/artists"),
@@ -213,7 +237,20 @@ export const api = {
   stopHls: (session: string) => fetch(`/api/hls/${session}`, { method: "DELETE", credentials: "include", keepalive: true }).catch(() => undefined),
   saveProgress: (kind: PlayKind, id: number, b: SaveProgress) => request<{ stopped: string | null }>("PUT", `/progress/${kind}/${id}`, b),
   people: () => get<Person[]>("/admin/users"),
+  addUser: (u: { username: string; password: string; role: "admin" | "user" }) => request<Person[]>("POST", "/admin/users", u),
+  editUser: (id: number, u: { username?: string; role?: "admin" | "user"; password?: string }) => request<Person[]>("PUT", `/admin/users/${id}`, u),
+  removeUser: (id: number) => request<Person[]>("DELETE", `/admin/users/${id}`),
+  changePassword: (current: string, next: string) => request<void>("PUT", "/account/password", { current, new: next }),
   setAccess: (id: number, a: Access) => request<Access>("PUT", `/admin/users/${id}/access`, a),
+  librarySettings: () => get<LibrarySettings[]>("/admin/libraries"),
+  setLibrarySettings: (l: LibrarySettings) => request<LibrarySettings>("PUT", `/admin/libraries/${l.library_id}`, l),
+  source: () => get<SourceInfo>("/admin/source"),
+  setTmdb: (t: { api_key?: string; region: string }) => request<SourceInfo>("PUT", "/admin/source/tmdb", t),
+  mediaLibraries: () => get<MediaLibrary[]>("/admin/media-libraries"),
+  addMediaLibrary: (l: Omit<MediaLibrary, "id">) => request<MediaLibrary[]>("POST", "/admin/media-libraries", l),
+  editMediaLibrary: (l: MediaLibrary) => request<MediaLibrary[]>("PUT", `/admin/media-libraries/${l.id}`, l),
+  removeMediaLibrary: (id: number) => request<MediaLibrary[]>("DELETE", `/admin/media-libraries/${id}`),
+  scan: () => request<void>("POST", "/admin/scan"),
   transcoder: () => get<Transcoder>("/admin/transcoder"),
   setTranscoder: (t: Transcoder) => request<Transcoder>("PUT", "/admin/transcoder", t),
   nowPlaying: () => get<NowPlaying>("/admin/playing"),

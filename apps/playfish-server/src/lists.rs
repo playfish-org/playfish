@@ -444,11 +444,14 @@ async fn next_up(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppR
     }
     let mut recent: Vec<(i64, String)> = by_series.iter().map(|(id, ts)| (*id, ts.iter().map(|t| t.updated_at.clone()).max().unwrap_or_default())).collect();
     recent.sort_by(|a, b| b.1.cmp(&a.1));
-    recent.truncate(15);
     let guard = crate::api::Guard::of(&s, &u).await?;
+    // (It's Home's: not series of libraries kept off Home.)
+    let off_home = crate::libraries::off_home(&s.db).await?;
+    recent.retain(|(id, _)| guard.home_series(&off_home, *id));
+    recent.truncate(15);
     let client = s.client().await?;
     let mut jobs = tokio::task::JoinSet::new();
-    for (id, _) in recent.iter().filter(|(id, _)| guard.series(*id).is_ok()) {
+    for (id, _) in &recent {
         let (c, id) = (client.clone(), *id);
         jobs.spawn(async move { (id, c.series_detail(id).await) });
     }

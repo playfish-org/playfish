@@ -6,6 +6,7 @@
 
 use crate::db;
 use crate::library::Snapshot;
+use crate::source::Source;
 use blofish_client::BlofishClient;
 use libfish_images::ImageCache;
 use sqlx::SqlitePool;
@@ -21,10 +22,15 @@ pub struct AppState(pub Arc<Inner>);
 
 pub struct Inner {
     pub db: SqlitePool,
-    blofish: RwLock<Option<BlofishClient>>,
+    /// Where Playfish keeps its database and caches (/config).
+    pub config_dir: std::path::PathBuf,
+    /// Where the library comes from (None: not set up yet).
+    source: RwLock<Option<Source>>,
     pub library: RwLock<Arc<Snapshot>>,
-    /// Something changed in Blofish (or the connection did): sync now.
+    /// Something changed in the library (or where it comes from): load it again now.
     pub wake: Notify,
+    /// Scan Playfish's own library now.
+    pub scan_now: Notify,
     pub images: ImageCache,
     /// Blofish's path prefix → this container's (PLAYFISH_PATH_MAP="/data=/media").
     pub path_map: Option<(String, String)>,
@@ -88,9 +94,14 @@ impl AppState {
         // The address and key from setup; PLAYFISH_BLOFISH_URL / _API_KEY fill in when there's none.
         let url = db::setting(&db, "blofish_url").await?.or_else(|| crate::env("BLOFISH_URL"));
         let key = db::setting(&db, "blofish_api_key").await?.or_else(|| crate::env("BLOFISH_API_KEY"));
-        let client = match (url, key) {
-            (Some(u), Some(k)) => BlofishClient::new(&u, &k, crate::USER_AGENT).map_err(|e| tracing::warn!("Blofish connection: {e:#}")).ok(),
-            _ => None,
+        let source = match db::setting(&db, "library_source").await?.as_deref() {
+            Some("local") => Some(Source::Local(crate::local::Local::new(db.clone(), config_dir))),
+            _ => match (url, key) {
+                (Some(u), Some(k)) => {
+                    BlofishClient::new(&u, &k, crate::USER_AGENT).map_err(|e| tracing::warn!("Blofish connection: {e:#}")).ok().map(Source::Blofish)
+                }
+                _ => None,
+            },
         };
         let gpu = GpuState {
             mode: crate::hwaccel::Mode::parse(&db::setting(&db, "transcode_hw").await?.unwrap_or_default()),
@@ -101,10 +112,12 @@ impl AppState {
         let transcoder: Transcoder = db::setting(&db, "transcoder").await?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
         let path_map = crate::env("PATH_MAP").and_then(|m| m.split_once('=').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())));
         Ok(AppState(Arc::new(Inner {
+            config_dir: config_dir.to_path_buf(),
             db,
-            blofish: RwLock::new(client),
+            source: RwLock::new(source),
             library: RwLock::new(Arc::new(Snapshot::default())),
             wake: Notify::new(),
+            scan_now: Notify::new(),
             images: ImageCache::new(config_dir.join("cache").join("images"), crate::USER_AGENT),
             path_map,
             transcodes: {
@@ -121,23 +134,52 @@ impl AppState {
         })))
     }
 
-    pub async fn blofish(&self) -> Option<BlofishClient> {
-        self.blofish.read().await.clone()
+    pub async fn source(&self) -> Option<Source> {
+        self.source.read().await.clone()
     }
 
-    /// The connection to use, or why there's none.
-    pub async fn client(&self) -> Result<BlofishClient, crate::error::AppError> {
-        self.blofish().await.ok_or_else(|| crate::error::AppError::Blofish("Playfish isn't connected to Blofish yet".into()))
+    /// The Blofish Playfish plays from, if it does.
+    pub async fn blofish(&self) -> Option<BlofishClient> {
+        match self.source().await {
+            Some(Source::Blofish(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// Playfish's own library, if it plays that.
+    pub async fn local(&self) -> Option<crate::local::Local> {
+        match self.source().await {
+            Some(Source::Local(l)) => Some(l),
+            _ => None,
+        }
+    }
+
+    /// Where the library comes from, or why there's nowhere yet.
+    pub async fn client(&self) -> Result<Source, crate::error::AppError> {
+        self.source().await.ok_or_else(|| crate::error::AppError::Blofish("Playfish isn't set up yet".into()))
     }
 
     /// Connects to another Blofish (from setup): saved, and the library loaded afresh.
     pub async fn connect(&self, client: BlofishClient, key: &str) -> anyhow::Result<()> {
         db::set_setting(&self.db, "blofish_url", client.base()).await?;
         db::set_setting(&self.db, "blofish_api_key", key.trim()).await?;
-        *self.blofish.write().await = Some(client);
+        db::set_setting(&self.db, "library_source", "blofish").await?;
+        self.switch(Source::Blofish(client)).await;
+        Ok(())
+    }
+
+    /// Plays Playfish's own library from now on (from setup): scanned, and loaded afresh.
+    pub async fn use_local(&self) -> anyhow::Result<()> {
+        db::set_setting(&self.db, "library_source", "local").await?;
+        self.switch(Source::Local(crate::local::Local::new(self.db.clone(), &self.config_dir))).await;
+        self.scan_now.notify_one();
+        Ok(())
+    }
+
+    async fn switch(&self, source: Source) {
+        *self.source.write().await = Some(source);
         *self.library.write().await = Arc::new(Snapshot::default());
         self.wake.notify_one();
-        Ok(())
     }
 
     /// The library copy. Straight after connecting (or starting) it may not be loaded yet: then
@@ -146,7 +188,7 @@ impl AppState {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
             let snap = self.library.read().await.clone();
-            let waiting = snap.seq.is_none() && snap.error.is_none() && self.blofish().await.is_some();
+            let waiting = snap.seq.is_none() && snap.error.is_none() && self.source().await.is_some();
             if !waiting || tokio::time::Instant::now() >= deadline {
                 return snap;
             }

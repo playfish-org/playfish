@@ -114,6 +114,8 @@ struct Library: Decodable, Identifiable {
     let slug: String
     let kind: String
     let rootFolders: [RootFolder]
+    /// Its titles are on Home (Playfish's setting; older servers don't say: yes).
+    let onHome: Bool?
 }
 
 struct MediaFile: Decodable { let path: String }

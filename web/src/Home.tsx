@@ -177,6 +177,7 @@ export default function Home() {
   const movies = useQuery({ queryKey: ["movies"], queryFn: api.movies });
   const series = useQuery({ queryKey: ["series"], queryFn: api.series });
   const artists = useQuery({ queryKey: ["artists"], queryFn: api.artists });
+  const libs = useQuery({ queryKey: ["libraries"], queryFn: api.libraries });
   const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs });
   const progress = useProgress();
   const watchlist = useWatchlist();
@@ -186,7 +187,13 @@ export default function Home() {
   const nextUp = useQuery({ queryKey: ["progress", "next-up"], queryFn: api.nextUp, enabled: shown("next_up") });
   const playlists = useQuery({ queryKey: ["playlists"], queryFn: api.playlists, enabled: shown("playlists") });
   const [customising, setCustomising] = useState(false);
-  useWatchNext(cont.data, nextUp.data, movies.data, series.data);
+  // Titles of libraries kept off Home (Admin → Libraries) aren't on any of its rows.
+  const offHome = new Set((libs.data ?? []).filter((l) => l.on_home === false).flatMap((l) => l.root_folders.map((r) => r.id)));
+  const onHome = <T extends { root_folder_id: number }>(xs: T[] | undefined) => (offHome.size ? xs?.filter((x) => !offHome.has(x.root_folder_id)) : xs);
+  const homeMovies = onHome(movies.data);
+  const homeSeries = onHome(series.data);
+  const homeArtists = onHome(artists.data);
+  useWatchNext(cont.data, nextUp.data, homeMovies, homeSeries);
   // The banner follows the focus (only the banner is drawn again, not the page), a moment later:
   // holding an arrow down doesn't flash every backdrop.
   const showFeature = useRef<(key: string) => void>(() => {});
@@ -196,26 +203,26 @@ export default function Home() {
   const seen = watchedEpisodes(progress);
   // A fresh pick each visit, steady while on the page.
   const [seed] = useState(() => Math.floor(Math.random() * 2 ** 31));
-  if (movies.isPending || series.isPending) return <Loading />;
-  const newMovies = (movies.data ?? [])
+  if (movies.isPending || series.isPending || libs.isPending) return <Loading />;
+  const newMovies = (homeMovies ?? [])
     .filter((m) => m.file)
     .sort((a, b) => b.added_at.localeCompare(a.added_at))
     .slice(0, 24);
-  const newSeries = (series.data ?? [])
+  const newSeries = (homeSeries ?? [])
     .filter((s) => s.episode_file_count > 0)
     .sort((a, b) => b.added_at.localeCompare(a.added_at))
     .slice(0, 24);
-  const newArtists = (artists.data ?? [])
+  const newArtists = (homeArtists ?? [])
     .filter((a) => a.track_file_count > 0)
     .sort((a, b) => b.added_at.localeCompare(a.added_at))
     .slice(0, 24);
-  const unwatched = (movies.data ?? []).filter((m) => m.file && !progressOf(progress, "movie", m.id));
+  const unwatched = (homeMovies ?? []).filter((m) => m.file && !progressOf(progress, "movie", m.id));
   const pick = unwatched.length ? [...unwatched].sort((a, b) => shuffle(a.id, seed) - shuffle(b.id, seed)).slice(0, 12) : [];
   const rated = [
-    ...(movies.data ?? []).filter((m) => (ratings.get(`movie:${m.id}`) ?? 0) >= 7).map((m) => ({ r: ratings.get(`movie:${m.id}`)!, m, x: undefined })),
-    ...(series.data ?? []).filter((x) => (ratings.get(`series:${x.id}`) ?? 0) >= 7).map((x) => ({ r: ratings.get(`series:${x.id}`)!, m: undefined, x })),
+    ...(homeMovies ?? []).filter((m) => (ratings.get(`movie:${m.id}`) ?? 0) >= 7).map((m) => ({ r: ratings.get(`movie:${m.id}`)!, m, x: undefined })),
+    ...(homeSeries ?? []).filter((x) => (ratings.get(`series:${x.id}`) ?? 0) >= 7).map((x) => ({ r: ratings.get(`series:${x.id}`)!, m: undefined, x })),
   ].sort((a, b) => b.r - a.r);
-  if (!newMovies.length && !newSeries.length && !newArtists.length)
+  if (!movies.data?.some((m) => m.file) && !series.data?.some((x) => x.episode_file_count > 0) && !artists.data?.some((a) => a.track_file_count > 0))
     return <div className="page"><EmptyState title="Nothing to play yet" hint="Movies, series and music show up here once Blofish has them on disk." /></div>;
 
   // On a TV, each card says what the banner shows for it: "<shelf>:<kind>:<id>" → its feature.
@@ -226,8 +233,8 @@ export default function Home() {
     if (got) features.set(key, got);
     return got ? key : undefined;
   };
-  const movieById = (id: number | null) => movies.data?.find((m) => m.id === id);
-  const seriesById = (id: number | null) => series.data?.find((x) => x.id === id);
+  const movieById = (id: number | null) => homeMovies?.find((m) => m.id === id);
+  const seriesById = (id: number | null) => homeSeries?.find((x) => x.id === id);
   const progressFeature = (p: Progress): Feature | undefined => {
     const base = p.kind === "episode" ? seriesById(p.series_id) : p.kind === "movie" ? movieById(p.item_id) : undefined;
     const f = base ? ("episode_file_count" in base ? seriesFeature(base) : movieFeature(base)) : { title: p.title, backdrop: null, facts: [], overview: "" };
@@ -292,10 +299,10 @@ export default function Home() {
       <Shelf title={<Link to="/watchlist">Your watchlist</Link>}>
         {watchlist.list.map((w) => {
           if (w.kind === "movie") {
-            const m = movies.data?.find((x) => x.id === w.item_id);
+            const m = homeMovies?.find((x) => x.id === w.item_id);
             return m && <MovieCard key={`m${m.id}`} m={m} p={progressOf(progress, "movie", m.id)} feature={feature(`watchlist:m${m.id}`, () => movieFeature(m))} />;
           }
-          const x = series.data?.find((y) => y.id === w.item_id);
+          const x = homeSeries?.find((y) => y.id === w.item_id);
           return x && <SeriesCard key={`s${x.id}`} s={x} watched={seen.get(x.id)} feature={feature(`watchlist:s${x.id}`, () => seriesFeature(x))} />;
         })}
       </Shelf>

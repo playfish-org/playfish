@@ -4,16 +4,20 @@
 #
 # Compose stack for Playfish. Blofish runs on its own (its own repository and compose file).
 
-# Playfish plays the library Blofish gathers (http://<host>:7980). On first visit it asks for
-# Blofish's address (PLAYFISH_BLOFISH_URL fills it in), an API key made in Blofish
-# (Settings → Users → API keys) and a Blofish admin sign-in. It reads the media read-only, at the
-# same paths Blofish uses, so mount the same share at /data.
-# To convert video on a GPU, add docker-compose.gpu-intel.yml or docker-compose.gpu-nvidia.yml.
+# Playfish (http://<host>:7980). Its library comes from your media folders, or from Blofish. On
+# first visit it asks which:
+# - Your media folders: choose them (as the container sees them: under /data), optionally give a
+#   TMDB key for posters and details, and make the first admin account. Playfish scans them itself.
+# - Blofish: its address (PLAYFISH_BLOFISH_URL fills it in) and an API key made in Blofish
+#   (Settings → Users → API keys). Mount the same share at /data as Blofish does.
+# The media is read-only to Playfish. To convert video on a GPU, add docker-compose.gpu-intel.yml
+# or docker-compose.gpu-nvidia.yml.
 #
 # Settings go in .env beside this file, for example:
-#   PLAYFISH_BLOFISH_URL=http://192.168.1.10:7979
 #   PLAYFISH_APPDATA=/mnt/user/appdata
 #   PLAYFISH_DATA=/mnt/user/data
+#   PLAYFISH_TMDB_API_KEY=…              (optional: for Playfish's own library)
+#   PLAYFISH_BLOFISH_URL=http://192.168.1.10:7979   (with Blofish)
 
 name: playfish
 
@@ -27,6 +31,8 @@ services:
         # true: include the driver AMD GPUs need for converting video (about 150 MB). Intel's is
         # always included (amd64), and NVIDIA's comes from the host.
         AMD_GPU: ${PLAYFISH_AMD_GPU:-false}
+        # A TMDB key built in (optional; one entered in Playfish wins).
+        PLAYFISH_TMDB_API_KEY: ${PLAYFISH_TMDB_API_KEY:-}
     container_name: playfish
     user: "99:100"
     environment:
@@ -34,7 +40,7 @@ services:
     volumes:
       - ${PLAYFISH_APPDATA:-/mnt/user/appdata}/playfish:/config
       - ${PLAYFISH_DATA:-/mnt/user/data}:/data:ro
-      # Blofish's network shares (mounted by blofish-mount), when the library is on them.
+      # With Blofish: its network shares (mounted by blofish-mount), when the library is on them.
       - ${PLAYFISH_SHARES:-/var/lib/docker/blofish-shares}:/shares:ro,rslave
     ports:
       - "7980:7980"

@@ -1,8 +1,9 @@
 # Playfish
 
 A self-hosted player for your media library, from [playfish.org](https://playfish.org): films,
-series and music, in the browser, on Android TV and Google TV, and on Apple TV. Playfish plays the
-library that [Blofish](https://playfish.org) finds, downloads and organises.
+series and music, in the browser, on Android TV and Google TV, and on Apple TV. Playfish plays
+your media folders on its own, or the library that [Blofish](https://playfish.org) finds,
+downloads and organises.
 
 ![Playfish's Home on a TV](docs/screenshots/playfish-home.jpg)
 
@@ -12,28 +13,42 @@ library that [Blofish](https://playfish.org) finds, downloads and organises.
   converts it as it plays (NVIDIA, Intel or AMD GPUs, or the CPU).
 - **Watching:** subtitles, chapters, preview thumbnails on the timeline, Skip intro and Skip
   credits, the next episode by itself, and it remembers where you were.
-- **People:** profiles with PINs, age limits and allowed libraries; watchlists, playlists and
-  ratings; Continue watching and Next up; a Home each profile arranges.
+- **People:** profiles with PINs, age limits and allowed libraries; libraries kept to the people
+  chosen, or off the Home screen; watchlists, playlists and ratings; Continue watching and Next
+  up; a Home each profile arranges.
 - **On a TV:** a layout for across the room, driven with the remote. The Android TV app puts
   Continue watching on the TV's home screen, takes voice search, and updates itself. There's an
   Apple TV app too.
 - **Installable** as an app from the browser.
 
-Playfish reads the library from Blofish with an API key, and keeps its own data: who watched
-what, profiles and settings.
+Its library comes from one of two places, chosen at setup:
+
+- **Your media folders.** Playfish scans them itself: a folder (or a video) per movie, a folder
+  per series with episodes named `S01E02`, a folder per artist or album. With a TMDB key (free,
+  from themoviedb.org) movies and series get posters, descriptions and age ratings; without one
+  they go by their names, with a frame from the video as their picture. Music goes by its tags
+  and folders. Libraries, their folders and scans are under Admin → Libraries.
+- **Blofish**, read with an API key. Blofish finds, downloads and sorts the library; Playfish
+  plays it.
+
+Either way, Playfish keeps its own data: accounts, who watched what, profiles and settings.
 
 ## Run it
 
 ```sh
 git clone --recursive <this repository>
 cd playfish
-echo "PLAYFISH_BLOFISH_URL=http://<blofish host>:7979" > .env
+echo "PLAYFISH_DATA=/path/to/media" > .env
 docker compose up -d --build
 ```
 
-Then open `http://<server>:7980`. In Blofish, make a key under Settings → Users → API keys, and
-give Playfish Blofish's address, the key and a Blofish admin account. Mount the same media share at
-`/data` as Blofish does (Playfish reads it read-only).
+Then open `http://<server>:7980`, choose **My media folders**, pick the folders (under `/data`,
+where the media is mounted, read-only) and make Playfish's first admin account. You add everyone
+else in Playfish, under Users.
+
+**With Blofish:** choose **Blofish** instead, and give Blofish's address
+(`PLAYFISH_BLOFISH_URL` in `.env` fills it in) and an API key made in Blofish under Settings →
+Users → API keys. Mount the same media share at `/data` as Blofish does.
 
 **Released images:** instead of building, use `ghcr.io/playfish-org/playfish-server` from the
 [releases](https://github.com/playfish-org/playfish/releases), for x86 and ARM (`:latest` or a
@@ -92,14 +107,16 @@ the Rust code.
 ## Layout
 
 ```
-apps/playfish-server     the server: web app, API, streaming and video conversion
+apps/playfish-server     the server: web app, API, streaming and video conversion, and its own
+                         library (src/local: libraries of media folders, and their scan)
 apps/playfish-androidtv  the Android TV and Google TV app
 apps/playfish-tvos       the Apple TV app
 web/src                  the web app (React + TypeScript)
 web/tests                browser tests with a TV remote
 deploy/unraid            deploying to an Unraid server
-libfish/                 submodule: the code shared with Blofish (data model, Blofish's API client,
-                         picture cache, shared web pieces)
+libfish/                 submodule: the code shared with Blofish (data model, the library scan's
+                         names, TMDB and music tags, Blofish's API client, picture cache, shared
+                         web pieces)
 ```
 
 ## Licence

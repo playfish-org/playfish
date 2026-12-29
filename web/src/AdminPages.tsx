@@ -2,15 +2,16 @@
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// Admin pages: users, who is watching now, and the transcoder panel.
+// Admin pages: users, libraries, who is watching now, and the transcoder panel.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, EmptyState, ErrorState, Loading, Modal, PageHeader, Poster, Toggle } from "@libfish/web/components/ui";
 import { errorMessage, formatRelative } from "@libfish/web/lib/format";
-import { api, QUALITIES, type Access, type Person, type Transcoder } from "./api";
+import { api, QUALITIES, type Access, type LibrarySettings, type MediaLibrary, type Person, type PlayfishLibrary, type SourceInfo, type Transcoder } from "./api";
+import { FolderField } from "./Folders";
 import { playable } from "./shared";
-import { clock, LEVELS } from "./shared";
+import { clock, LEVELS, STATUS_KEY } from "./shared";
 
 
 const qualityLabel = (q: string) => QUALITIES.find(([v]) => v === q)?.[1] ?? q;
@@ -19,12 +20,21 @@ export function UsersPage() {
   const q = useQuery({ queryKey: ["people"], queryFn: api.people });
   const libs = useQuery({ queryKey: ["libraries"], queryFn: api.libraries });
   const [editing, setEditing] = useState<Person | null>(null);
+  const [account, setAccount] = useState<Person | "new" | null>(null);
   if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorState error={q.error} retry={() => void q.refetch()} />;
   const libName = (id: number) => libs.data?.find((l) => l.id === id)?.name ?? `#${id}`;
   return (
     <div className="page">
-      <PageHeader title="Users" subtitle="Everyone who has signed in to Playfish with their Blofish account" />
+      <PageHeader
+        title="Users"
+        subtitle="Playfish's accounts, and what each may watch"
+        actions={
+          <Button variant="primary" onClick={() => setAccount("new")}>
+            Add user
+          </Button>
+        }
+      />
       <section className="panel">
         <div className="table-wrap">
           <table className="table">
@@ -49,18 +59,24 @@ export function UsersPage() {
                         <span className="avatar sm">{p.username.slice(0, 1).toUpperCase()}</span>
                         <strong>{p.username}</strong>
                         {admin && <Badge tone="accent">admin</Badge>}
+                        {!p.has_password && <Badge title="From before Playfish had its own accounts: their Blofish password becomes their Playfish one when they next sign in">Blofish password</Badge>}
                       </span>
                     </td>
-                    <td>{admin || !a.libraries ? <span className="muted">All</span> : a.libraries.length === 0 ? <span className="muted">None</span> : a.libraries.map(libName).join(", ")}</td>
+                    <td>{admin ? <span className="muted">All</span> : <LibrariesCell person={p} all={libs.data ?? []} name={libName} />}</td>
                     <td>{admin ? <span className="muted">None</span> : LEVELS.find(([l]) => l === a.max_level)?.[1]}</td>
                     <td className="hide-sm">{qualityLabel(a.max_quality)}</td>
                     <td className="hide-sm">{formatRelative(p.last_seen)}</td>
                     <td className="col-actions">
-                      {!admin && (
-                        <button className="btn btn-sm" onClick={() => setEditing(p)}>
-                          Limits…
+                      <span className="pf-row-buttons">
+                        <button className="btn btn-sm" onClick={() => setAccount(p)}>
+                          Edit…
                         </button>
-                      )}
+                        {!admin && (
+                          <button className="btn btn-sm" onClick={() => setEditing(p)}>
+                            Limits…
+                          </button>
+                        )}
+                      </span>
                     </td>
                   </tr>
                 );
@@ -69,12 +85,107 @@ export function UsersPage() {
           </table>
         </div>
         <p className="muted small">
-          Admins in Blofish can watch everything. Someone shows up here once they've signed in to Playfish; until you set limits, they can watch everything too.
+          Admins can watch everything, and manage Playfish. Until you set limits, a user can watch everything too (except libraries kept to some people, in Libraries).
         </p>
       </section>
       {editing && <AccessDialog person={editing} onClose={() => setEditing(null)} />}
+      {account && <AccountDialog person={account === "new" ? null : account} onClose={() => setAccount(null)} />}
     </div>
   );
+}
+
+/** A new account, or one's name, role and password (and deleting it). */
+function AccountDialog({ person, onClose }: { person: Person | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const me = useQuery({ queryKey: STATUS_KEY, queryFn: api.status }).data?.user?.account_id;
+  const [username, setUsername] = useState(person?.username ?? "");
+  const [role, setRole] = useState<"admin" | "user">(person?.role ?? "user");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const self = person?.user_id === me;
+  const run = async (f: () => Promise<Person[]>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      qc.setQueryData(["people"], await f());
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () =>
+    run(() =>
+      person
+        ? api.editUser(person.user_id, {
+            username: username.trim() !== person.username ? username.trim() : undefined,
+            role: role !== person.role ? role : undefined,
+            password: password || undefined,
+          })
+        : api.addUser({ username: username.trim(), password, role }),
+    );
+  const remove = () => {
+    if (person && window.confirm(`Delete ${person.username}'s account, with their profiles, what they've watched, their lists and ratings?`)) void run(() => api.removeUser(person.user_id));
+  };
+  return (
+    <Modal
+      title={person ? person.username : "Add user"}
+      onClose={onClose}
+      footer={
+        <>
+          {person && !self && (
+            <Button variant="danger" onClick={remove} disabled={busy}>
+              Delete…
+            </Button>
+          )}
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} disabled={!username.trim() || (!person && !password)} onClick={() => void save()}>
+            {person ? "Save" : "Add"}
+          </Button>
+        </>
+      }
+    >
+      <label className="field">
+        <span className="field-label">Username</span>
+        <input autoFocus={!person} autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} />
+      </label>
+      <label className="field">
+        <span className="field-label">{person ? "New password (empty: keep theirs)" : "Password (6 characters or more)"}</span>
+        <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        {person && password && !self && <small className="muted">They're signed out on their devices, and sign in again with this one.</small>}
+      </label>
+      <h4 className="pf-subhead">Role</h4>
+      <div className="pf-modes">
+        {(
+          [
+            ["user", "User", "Watches, within the limits you set"],
+            ["admin", "Admin", "Watches everything, and manages Playfish: users, libraries, settings"],
+          ] as const
+        ).map(([v, label, hint]) => (
+          <label key={v} className={role === v ? "pf-mode on" : "pf-mode"}>
+            <input type="radio" name="role" checked={role === v} disabled={self} onChange={() => setRole(v)} />
+            <span>
+              <strong>{label}</strong>
+              <span className="muted small">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {self && <p className="muted small">You can't change your own role.</p>}
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+/** The libraries someone may watch: their own limits, less those kept to other people. */
+function LibrariesCell({ person, all, name }: { person: Person; all: PlayfishLibrary[]; name: (id: number) => string }) {
+  const blocked = new Set(person.blocked);
+  const allowed = person.access.libraries ?? all.filter((l) => playable(l.kind)).map((l) => l.id);
+  if (!person.access.libraries && blocked.size === 0) return <span className="muted">All</span>;
+  const ids = allowed.filter((id) => !blocked.has(id));
+  return ids.length === 0 ? <span className="muted">None</span> : <>{ids.map(name).join(", ")}</>;
 }
 
 function AccessDialog({ person, onClose }: { person: Person; onClose: () => void }) {
@@ -119,10 +230,15 @@ function AccessDialog({ person, onClose }: { person: Person; onClose: () => void
     >
       <h4 className="pf-subhead">Libraries</h4>
       <div className="pf-checks">
-        {all.map((l) => (
-          <Toggle key={l.id} checked={chosen.has(l.id)} onChange={(on) => toggleLib(l.id, on)} label={l.name} />
-        ))}
+        {all.map((l) =>
+          person.blocked.includes(l.id) ? (
+            <Toggle key={l.id} checked={false} disabled onChange={() => {}} label={l.name} title="Kept to other people: change it in Libraries" />
+          ) : (
+            <Toggle key={l.id} checked={chosen.has(l.id)} onChange={(on) => toggleLib(l.id, on)} label={l.name} />
+          ),
+        )}
       </div>
+      {all.some((l) => person.blocked.includes(l.id)) && <p className="muted small">Libraries that are off and greyed out are kept to other people (Admin → Libraries).</p>}
       <h4 className="pf-subhead">Age limit</h4>
       <div className="pf-modes">
         {LEVELS.map(([lvl, label, hint]) => (
@@ -147,6 +263,399 @@ function AccessDialog({ person, onClose }: { person: Person; onClose: () => void
         </select>
         <small className="muted">Anything better is converted down, e.g. for someone watching away from home.</small>
       </label>
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+const KIND: Record<string, string> = { movie: "Movies", tv: "Series", music: "Music" };
+
+export function LibrariesPage() {
+  const libs = useQuery({ queryKey: ["libraries"], queryFn: api.libraries });
+  const settings = useQuery({ queryKey: ["library-settings"], queryFn: api.librarySettings });
+  const people = useQuery({ queryKey: ["people"], queryFn: api.people });
+  const [editing, setEditing] = useState<{ lib: PlayfishLibrary; set: LibrarySettings } | null>(null);
+  const failed = libs.error ?? settings.error ?? people.error;
+  const nameOf = (id: number) => people.data?.find((p) => p.user_id === id)?.username ?? `#${id}`;
+  const shown = (libs.data ?? []).filter((l) => playable(l.kind));
+  return (
+    <div className="page">
+      <PageHeader title="Libraries" subtitle="Who can watch each library, and whether its titles are on the Home screen" />
+      <OwnLibraries />
+      {libs.isPending || settings.isPending || people.isPending ? (
+        <Loading />
+      ) : failed ? (
+        <ErrorState error={failed} retry={() => void Promise.all([libs.refetch(), settings.refetch(), people.refetch()])} />
+      ) : (
+      <section className="panel">
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Library</th>
+                <th>Who can watch</th>
+                <th>On Home</th>
+                <th className="col-actions" aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((l) => {
+                const set = settings.data?.find((x) => x.library_id === l.id) ?? { library_id: l.id, users: null, on_home: true };
+                return (
+                  <tr key={l.id}>
+                    <td>
+                      <strong>{l.name}</strong> {l.name !== KIND[l.kind] && <span className="muted small">{KIND[l.kind] ?? l.kind}</span>}
+                    </td>
+                    <td>
+                      {!set.users ? (
+                        <span className="muted">Everyone</span>
+                      ) : set.users.length === 0 ? (
+                        "Only admins"
+                      ) : (
+                        `Admins, ${set.users.map(nameOf).join(", ")}`
+                      )}
+                    </td>
+                    <td>{set.on_home ? "Yes" : <span className="muted">No</span>}</td>
+                    <td className="col-actions">
+                      <button className="btn btn-sm" onClick={() => setEditing({ lib: l, set })}>
+                        Edit…
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted small">
+          Admins can watch every library. A library kept to some people is hidden from everyone else, also from users you add later. Titles
+          of a library that isn't on Home stay out of Continue watching, Next up and the other rows on Home (and the TV's own Home screen), but are still in the library, search
+          and lists.
+        </p>
+      </section>
+      )}
+      {editing && <LibraryDialog lib={editing.lib} initial={editing.set} people={people.data ?? []} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+/** Playfish's own libraries (when it has no Blofish): their folders, scans, and TMDB. */
+function OwnLibraries() {
+  const qc = useQueryClient();
+  const [scanning, setScanning] = useState(false);
+  const source = useQuery({ queryKey: ["source"], queryFn: api.source, refetchInterval: (q) => (q.state.data?.scanning || scanning ? 2000 : false) });
+  const local = source.data?.kind === "local";
+  const libs = useQuery({ queryKey: ["media-libraries"], queryFn: api.mediaLibraries, enabled: local });
+  const [editing, setEditing] = useState<MediaLibrary | "new" | null>(null);
+  const [tmdb, setTmdb] = useState(false);
+  const busy = source.data?.scanning || scanning;
+  // When a scan ends: the lists again.
+  const scanningNow = !!source.data?.scanning;
+  const before = useRef(false);
+  useEffect(() => {
+    if (before.current && !scanningNow) {
+      void Promise.all(["libraries", "movies", "series", "artists", "library-settings"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+    }
+    before.current = scanningNow;
+  }, [scanningNow, qc]);
+  if (!local) return null;
+  const scan = async () => {
+    setScanning(true);
+    try {
+      await api.scan();
+      // (It starts in the background: the status says when it's done.)
+      await new Promise((r) => setTimeout(r, 1500));
+      await source.refetch();
+    } finally {
+      setScanning(false);
+    }
+  };
+  const last = source.data?.last_scan;
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h3>Folders</h3>
+        <div className="pf-row-buttons">
+          <Button size="sm" onClick={() => setTmdb(true)}>
+            TMDB…
+          </Button>
+          <Button size="sm" loading={busy} onClick={() => void scan()}>
+            Scan now
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => setEditing("new")}>
+            Add library
+          </Button>
+        </div>
+      </div>
+      {libs.isPending ? (
+        <Loading />
+      ) : libs.isError ? (
+        <ErrorState error={libs.error} retry={() => void libs.refetch()} />
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Library</th>
+                <th>Holds</th>
+                <th>Folders</th>
+                <th className="col-actions" aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {libs.data.map((l) => (
+                <tr key={l.id}>
+                  <td>
+                    <strong>{l.name}</strong>
+                  </td>
+                  <td>{KIND[l.kind] ?? l.kind}</td>
+                  <td>
+                    <ul className="pf-folder-list mono small">
+                      {l.folders.map((f) => (
+                        <li key={f}>{f}</li>
+                      ))}
+                    </ul>
+                  </td>
+                  <td className="col-actions">
+                    <button className="btn btn-sm" onClick={() => setEditing(l)}>
+                      Edit…
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small">
+        {busy
+          ? "Scanning the folders…"
+          : last
+            ? `Last scanned ${formatRelative(last.at)}: ${scanSummary(last.report)}.`
+            : "Playfish scans the folders when it starts, every two hours, and when a library changes."}{" "}
+        {source.data && !source.data.tmdb.key_set && !source.data.tmdb.key_given && "Without a TMDB key, titles go by their file names (TMDB… to add one)."}
+      </p>
+      {last && last.report.problems.length > 0 && (
+        <ul className="form-error small">
+          {last.report.problems.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      )}
+      {editing && <MediaLibraryDialog lib={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {tmdb && source.data && <TmdbDialog info={source.data} onClose={() => setTmdb(false)} />}
+    </section>
+  );
+}
+
+function scanSummary(r: { added: number; updated: number; removed: number; matched: number }) {
+  const parts = [`${r.added} added`, `${r.updated} updated`, `${r.removed} removed`];
+  if (r.matched) parts.push(`${r.matched} found on TMDB`);
+  return parts.join(", ");
+}
+
+function MediaLibraryDialog({ lib, onClose }: { lib: MediaLibrary | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState(lib?.name ?? "");
+  const [kind, setKind] = useState<MediaLibrary["kind"]>(lib?.kind ?? "movie");
+  const [folders, setFolders] = useState<string[]>(lib?.folders.length ? lib.folders : [""]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const done = async (run: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await run();
+      await Promise.all(["media-libraries", "source", "libraries", "library-settings"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const body = { name: name.trim(), kind, folders: folders.map((f) => f.trim()).filter(Boolean) };
+  const save = () => done(() => (lib ? api.editMediaLibrary({ ...body, id: lib.id }) : api.addMediaLibrary(body)));
+  const remove = () => {
+    if (lib && window.confirm(`Delete ${lib.name}? Its titles leave Playfish (the files stay where they are), and so does everyone's place in them.`)) {
+      void done(() => api.removeMediaLibrary(lib.id));
+    }
+  };
+  return (
+    <Modal
+      title={lib ? lib.name : "Add a library"}
+      onClose={onClose}
+      footer={
+        <>
+          {lib && (
+            <Button variant="danger" onClick={remove} disabled={busy}>
+              Delete…
+            </Button>
+          )}
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} disabled={!body.name || body.folders.length === 0} onClick={() => void save()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <label className="field">
+        <span className="field-label">Name</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Movies" />
+      </label>
+      {!lib && (
+        <div className="pf-modes">
+          {(["movie", "tv", "music"] as const).map((k) => (
+            <label key={k} className={kind === k ? "pf-mode on" : "pf-mode"}>
+              <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
+              <span>
+                <strong>{KIND[k]}</strong>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      {folders.map((f, i) => (
+        <FolderField
+          key={i}
+          label={folders.length > 1 ? `Folder ${i + 1}` : "Folder"}
+          value={f}
+          onChange={(v) => setFolders(folders.map((x, j) => (j === i ? v : x)))}
+          hint={i === folders.length - 1 ? (lib ? "A folder taken out takes its titles with it (the files stay)." : undefined) : undefined}
+        />
+      ))}
+      <Button size="sm" onClick={() => setFolders([...folders, ""])}>
+        Another folder
+      </Button>
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+function TmdbDialog({ info, onClose }: { info: SourceInfo; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [key, setKey] = useState("");
+  const [region, setRegion] = useState(info.tmdb.region);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (apiKey?: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setTmdb({ api_key: apiKey, region: region.trim() });
+      await qc.invalidateQueries({ queryKey: ["source"] });
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="TMDB"
+      onClose={onClose}
+      footer={
+        <>
+          {info.tmdb.key_set && (
+            <Button variant="danger" onClick={() => void save("")} disabled={busy}>
+              Remove the key
+            </Button>
+          )}
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} onClick={() => void save(key.trim() ? key.trim() : undefined)}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <p className="muted small">
+        TMDB gives movies and series their posters, descriptions and age ratings (which Users' age limits go by).{" "}
+        {info.tmdb.key_set
+          ? "A key is set."
+          : info.tmdb.key_given
+            ? "Playfish has a key of its own; one entered here is used instead."
+            : "There's no key yet: one is free from themoviedb.org (Settings → API)."}
+      </p>
+      <label className="field">
+        <span className="field-label">{info.tmdb.key_set ? "A new API key" : "API key"}</span>
+        <input value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off" className="mono" />
+      </label>
+      <label className="field">
+        <span className="field-label">Age ratings from (country code)</span>
+        <input value={region} onChange={(e) => setRegion(e.target.value)} maxLength={2} placeholder="US" className="mono" />
+      </label>
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+function LibraryDialog({ lib, initial, people, onClose }: { lib: PlayfishLibrary; initial: LibrarySettings; people: Person[]; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [set, setSet] = useState<LibrarySettings>(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const users = people.filter((p) => p.role !== "admin");
+  const chosen = new Set(set.users ?? []);
+  const toggle = (id: number, on: boolean) => {
+    const next = new Set(chosen);
+    if (on) next.add(id);
+    else next.delete(id);
+    setSet({ ...set, users: [...next] });
+  };
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setLibrarySettings(set);
+      await Promise.all(["library-settings", "libraries", "people", "movies", "series", "artists", "progress"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={lib.name}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} onClick={() => void save()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <h4 className="pf-subhead">Who can watch it</h4>
+      <div className="pf-modes">
+        <label className={!set.users ? "pf-mode on" : "pf-mode"}>
+          <input type="radio" name="who" checked={!set.users} onChange={() => setSet({ ...set, users: null })} />
+          <span>
+            <strong>Everyone</strong>
+            <span className="muted small">Within each person's own limits (Users)</span>
+          </span>
+        </label>
+        <label className={set.users ? "pf-mode on" : "pf-mode"}>
+          <input type="radio" name="who" checked={!!set.users} onChange={() => setSet({ ...set, users: set.users ?? [] })} />
+          <span>
+            <strong>Only the people chosen</strong>
+            <span className="muted small">And admins. Someone you add later doesn't get it until you choose them here.</span>
+          </span>
+        </label>
+      </div>
+      {set.users && (
+        <div className="pf-checks">
+          {users.length === 0 && <span className="muted small">Nobody but admins has signed in to Playfish yet.</span>}
+          {users.map((p) => (
+            <Toggle key={p.user_id} checked={chosen.has(p.user_id)} onChange={(on) => toggle(p.user_id, on)} label={p.username} />
+          ))}
+        </div>
+      )}
+      <h4 className="pf-subhead">Home screen</h4>
+      <Toggle checked={set.on_home} onChange={(v) => setSet({ ...set, on_home: v })} label="Show its titles on Home" />
       {error && <div className="form-error">{error}</div>}
     </Modal>
   );

@@ -68,6 +68,10 @@ RUN curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSI
 FROM rust:1-trixie AS build
 # The build (from the deploy): /api/about reports it.
 ARG FISH_BUILD=dev
+# Optional TMDB key compiled into the binary, for Playfish's own library (see local/mod.rs): the
+# release passes the repository's secret, docker-compose the one in .env.
+ARG PLAYFISH_TMDB_API_KEY=""
+ENV PLAYFISH_TMDB_API_KEY=${PLAYFISH_TMDB_API_KEY}
 WORKDIR /src
 COPY . .
 COPY --from=web /app/web/dist web/dist

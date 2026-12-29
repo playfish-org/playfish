@@ -6,7 +6,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ErrorState, Loading, PageHeader, Toggle } from "@libfish/web/components/ui";
+import { Button, ErrorState, Loading, Modal, PageHeader, Toggle } from "@libfish/web/components/ui";
 import { errorMessage } from "@libfish/web/lib/format";
 import { api, QUALITIES, type Prefs, type SubtitleMode } from "./api";
 import { androidTvApp, bridge, setTvMode, tvMode } from "./tv";
@@ -33,6 +33,7 @@ export default function PreferencesPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["prefs"], queryFn: api.prefs });
   const [error, setError] = useState<string | null>(null);
+  const [changing, setChanging] = useState(false);
   const [motion, setMotionState] = useState(motionOn);
   const [saved, setSaved] = useState(false);
   if (q.isPending) return <Loading />;
@@ -126,7 +127,67 @@ export default function PreferencesPage() {
           </button>
         </div>
       </section>
+      <section className="panel">
+        <h3>Your account</h3>
+        <div className="pf-device-buttons">
+          <button className="btn" onClick={() => setChanging(true)}>
+            Change password…
+          </button>
+        </div>
+      </section>
+      {changing && <PasswordDialog onClose={() => setChanging(false)} />}
       {error && <div className="form-error">{error}</div>}
     </div>
+  );
+}
+
+/** Changes the account's own password (it's signed out everywhere else). */
+function PasswordDialog({ onClose }: { onClose: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.changePassword(current, next);
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Change password"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} disabled={!current || !next || next !== again} onClick={() => void save()}>
+            Change
+          </Button>
+        </>
+      }
+    >
+      <label className="field">
+        <span className="field-label">Your password now</span>
+        <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+      </label>
+      <label className="field">
+        <span className="field-label">New password (6 characters or more)</span>
+        <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+      </label>
+      <label className="field">
+        <span className="field-label">The new password again</span>
+        <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+        {again !== "" && again !== next && <small className="form-error">The two passwords aren't the same.</small>}
+      </label>
+      <p className="muted small">Your other devices are signed out, and sign in again with the new one.</p>
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
   );
 }

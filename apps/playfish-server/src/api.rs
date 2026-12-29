@@ -8,6 +8,7 @@
 
 use crate::db;
 use crate::error::{AppError, AppResult, bad};
+use crate::source::Source;
 use crate::state::{AppState, DEFAULT_BLOFISH_URL};
 use crate::stream;
 use axum::extract::{FromRequestParts, Path, Query, Request, State};
@@ -17,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
-use blofish_client::{BlofishClient, BlofishUser};
+use blofish_client::BlofishClient;
 use libfish_model::{AlbumDetail, Artist, ArtistDetail, Episode, Library, Movie, Series, SeriesDetail};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,7 @@ pub fn router() -> Router<AppState> {
         .route("/setup", post(setup))
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))
+        .route("/account/password", put(change_password))
         .route("/libraries", get(libraries))
         .route("/movies", get(movies))
         .route("/movies/{id}", get(movie))
@@ -43,6 +45,7 @@ pub fn router() -> Router<AppState> {
         .route("/albums/{id}", get(album))
         .route("/albums/{id}/cover", get(album_cover))
         .route("/movies/{id}/frame", get(movie_frame))
+        .route("/series/{id}/frame", get(series_frame))
         .route("/img", get(image))
         .route("/stream/movie/{id}", get(stream_movie))
         .route("/stream/episode/{id}", get(stream_episode))
@@ -65,23 +68,24 @@ pub fn router() -> Router<AppState> {
         .route("/progress/{kind}/{id}", put(save_progress).get(progress))
         .merge(crate::lists::routes())
         .merge(crate::admin::routes())
+        .merge(crate::local::admin::routes())
         .merge(crate::profiles::routes())
         .fallback(|| async { AppError::NotFound })
 }
 
 // ------------------------------------------------------------------ who's signed in
 
-/// Who's watching: a profile of the Blofish account signed in (its main profile, or another).
+/// Who's watching: a profile of the Playfish account signed in (its main profile, or another).
 #[derive(Debug, Clone, Serialize)]
 pub struct User {
-    /// The profile's id: the Blofish user id for the main profile, negative for others. Everything
+    /// The profile's id: the account's id for the main profile, negative for others. Everything
     /// kept per person is kept under it.
     pub user_id: i64,
     /// The profile's name.
     pub username: String,
     /// admin | user. Profiles other than the main one are always "user".
     pub role: String,
-    /// The Blofish account signed in.
+    /// The Playfish account signed in.
     pub account_id: i64,
     pub account_name: String,
     pub account_role: String,
@@ -135,9 +139,10 @@ struct SessionRow {
 
 async fn user_for(state: &AppState, token: &str) -> AppResult<Option<User>> {
     let row: Option<SessionRow> = sqlx::query_as(
-        "SELECT s.user_id, s.username, s.role, s.profile_id, p.name AS profile_name, p.color,
+        "SELECT s.user_id, a.username, a.role, s.profile_id, p.name AS profile_name, p.color,
                 EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = s.user_id AND o.id != s.user_id) AS others
-         FROM sessions s LEFT JOIN profiles p ON p.id = s.profile_id AND p.account_id = s.user_id
+         FROM sessions s JOIN people a ON a.user_id = s.user_id
+              LEFT JOIN profiles p ON p.id = s.profile_id AND p.account_id = s.user_id
          WHERE s.token = ? AND s.expires_at > ?",
     )
     .bind(token)
@@ -167,13 +172,13 @@ async fn user_for(state: &AppState, token: &str) -> AppResult<Option<User>> {
     }))
 }
 
-async fn session_cookie(state: &AppState, u: &BlofishUser) -> AppResult<Cookie<'static>> {
+async fn session_cookie(state: &AppState, u: &crate::accounts::Account) -> AppResult<Cookie<'static>> {
     let mut bytes = [0u8; 32];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     sqlx::query("INSERT INTO sessions (token, user_id, username, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(&token)
-        .bind(u.id)
+        .bind(u.user_id)
         .bind(&u.username)
         .bind(&u.role)
         .bind(db::now())
@@ -198,28 +203,35 @@ async fn about() -> Json<About> {
 
 #[derive(Serialize)]
 struct Status {
-    /// Connected to a Blofish.
+    /// Has a library to play (Blofish's or its own).
     configured: bool,
+    /// Where the library comes from: "blofish" or "local" (None: not set up).
+    source: Option<&'static str>,
+    /// Someone can sign in (else setup makes the first admin).
+    has_accounts: bool,
     user: Option<User>,
     /// Signed in, but a profile has to be picked first ("Who's watching?").
     needs_profile: bool,
     /// Blofish's address (or the one setup suggests).
     blofish_url: String,
+    /// A TMDB key comes with Playfish (built in, or PLAYFISH_TMDB_API_KEY): setup needn't ask.
+    tmdb_key_given: bool,
     /// The library copy: when it was last brought up to date, and why not, if it failed.
     library_updated_at: Option<String>,
     library_error: Option<String>,
 }
 
 async fn status(State(s): State<AppState>, jar: CookieJar) -> AppResult<Json<Status>> {
-    let user = match jar.get(COOKIE) {
-        Some(c) => user_for(&s, c.value()).await?,
-        None => None,
-    };
+    let user = user_of(&s, &jar).await?;
+    let source = s.source().await;
     let client = s.blofish().await;
     let lib = s.library.read().await.clone();
     Ok(Json(Status {
-        configured: client.is_some(),
+        configured: source.is_some(),
+        source: source.as_ref().map(|x| x.kind()),
+        has_accounts: crate::accounts::any(&s.db).await?,
         blofish_url: client.map(|c| c.base().to_string()).or_else(|| crate::env("BLOFISH_URL")).unwrap_or_else(|| DEFAULT_BLOFISH_URL.into()),
+        tmdb_key_given: crate::env("TMDB_API_KEY").is_some() || crate::local::has_built_in_key(),
         library_updated_at: lib.updated_at.clone(),
         library_error: lib.error.clone(),
         needs_profile: user.as_ref().is_some_and(|u| !u.picked),
@@ -227,51 +239,136 @@ async fn status(State(s): State<AppState>, jar: CookieJar) -> AppResult<Json<Sta
     }))
 }
 
+/// The signed-in person, if someone is.
+pub async fn user_of(s: &AppState, jar: &CookieJar) -> AppResult<Option<User>> {
+    match jar.get(COOKIE) {
+        Some(c) => user_for(s, c.value()).await,
+        None => Ok(None),
+    }
+}
+
 #[derive(Deserialize)]
 struct Setup {
+    /// "blofish" (Blofish's library) or "local" (Playfish's own folders).
+    #[serde(default = "blofish")]
+    source: String,
+    #[serde(default)]
     blofish_url: String,
+    #[serde(default)]
     api_key: String,
     username: String,
     password: String,
+    /// Playfish's own: its first libraries.
+    #[serde(default)]
+    libraries: Vec<crate::local::MediaLibrary>,
+    /// Playfish's own: a TMDB key, for posters and details (optional).
+    #[serde(default)]
+    tmdb_api_key: Option<String>,
 }
 
-/// Connects Playfish to Blofish: its address, an API key made there, and a Blofish admin's
-/// sign-in (so nobody else can point Playfish elsewhere). Once connected, only a signed-in
-/// admin can change it.
+fn blofish() -> String {
+    "blofish".into()
+}
+
+/// Sets Playfish up: where its library comes from (a Blofish, with its address and an API key
+/// made there; or media folders Playfish scans itself) and, the first time, Playfish's first admin
+/// account with the username and password given. After that it takes an admin's: signed in, or
+/// the username and password of one.
 async fn setup(State(s): State<AppState>, jar: CookieJar, Json(b): Json<Setup>) -> AppResult<(CookieJar, Json<User>)> {
-    if s.blofish().await.is_some() {
-        let me = match jar.get(COOKIE) {
-            Some(c) => user_for(&s, c.value()).await?,
-            None => None,
-        };
-        if !me.is_some_and(|u| u.role == "admin") {
-            return Err(AppError::Forbidden);
+    let first = !crate::accounts::any(&s.db).await?;
+    let me = user_of(&s, &jar).await?.filter(|u| u.account_role == "admin");
+    let admin = match (first, me) {
+        (true, _) => None,
+        (false, Some(u)) => Some(crate::accounts::Account { user_id: u.account_id, username: u.account_name, role: u.account_role }),
+        (false, None) => {
+            let a = crate::accounts::sign_in(&s, &b.username, &b.password).await?.ok_or_else(|| bad("wrong username or password"))?;
+            if a.role != "admin" {
+                return Err(bad(format!("{} isn't an admin in Playfish", a.username)));
+            }
+            Some(a)
         }
+    };
+    if first {
+        crate::accounts::check_username(&b.username)?;
+        crate::accounts::hash_password(&b.password)?;
     }
-    let client = BlofishClient::new(&b.blofish_url, &b.api_key, crate::USER_AGENT).map_err(|e| bad(e.to_string()))?;
-    let user = client
-        .login(&b.username, &b.password)
-        .await
-        .map_err(|e| bad(format!("{e:#}")))?
-        .ok_or_else(|| bad("Blofish didn't accept that username and password"))?;
-    if user.role != "admin" {
-        return Err(bad(format!("{} isn't an admin in Blofish", user.username)));
+    // (Everything is checked before anything is saved: a mistake leaves nothing half done.)
+    let admin = match b.source.as_str() {
+        "local" => {
+            no_history_elsewhere(&s, "local").await?;
+            let mut libs = vec![];
+            for l in &b.libraries {
+                let l = crate::local::check_library(&s.db, l).await.map_err(bad)?;
+                if let Some(o) = libs.iter().find(|o: &&crate::local::MediaLibrary| {
+                    o.folders.iter().any(|f| l.folders.iter().any(|g| f == g || libfish_scan::disk::under(f, g) || libfish_scan::disk::under(g, f)))
+                }) {
+                    return Err(bad(format!("{} and {} share folders: choose different ones", o.name, l.name)));
+                }
+                libs.push(l);
+            }
+            let have: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media_libraries").fetch_one(&s.db).await?;
+            if libs.is_empty() && have == 0 {
+                return Err(bad("choose a folder for at least one library"));
+            }
+            let key = b.tmdb_api_key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+            if let Some(key) = key {
+                let http = reqwest::Client::builder().user_agent(crate::USER_AGENT).build().map_err(|e| AppError::Internal(e.into()))?;
+                libfish_scan::tmdb::Tmdb::new(http, key).test().await.map_err(|e| bad(format!("TMDB didn't take that key ({e:#})")))?;
+            }
+            let admin = match admin {
+                Some(a) => a,
+                None => crate::accounts::create(&s.db, &b.username, &b.password, "admin").await?,
+            };
+            for l in &libs {
+                crate::local::save_library(&s.db, l).await?;
+            }
+            if let Some(key) = key {
+                db::set_setting(&s.db, "tmdb_api_key", key).await?;
+            }
+            s.use_local().await.map_err(AppError::Internal)?;
+            tracing::info!("playing Playfish's own library ({} libraries added by {})", libs.len(), admin.username);
+            admin
+        }
+        "blofish" => {
+            no_history_elsewhere(&s, "blofish").await?;
+            let client = BlofishClient::new(&b.blofish_url, &b.api_key, crate::USER_AGENT).map_err(|e| bad(e.to_string()))?;
+            client.check().await.map_err(|e| bad(format!("{e:#}")))?;
+            let admin = match admin {
+                Some(a) => a,
+                None => crate::accounts::create(&s.db, &b.username, &b.password, "admin").await?,
+            };
+            s.connect(client, &b.api_key).await.map_err(AppError::Internal)?;
+            tracing::info!("connected to Blofish at {} (by {})", b.blofish_url.trim(), admin.username);
+            admin
+        }
+        _ => return Err(bad("the library comes from Blofish or from Playfish's own folders")),
+    };
+    let c = session_cookie(&s, &admin).await?;
+    Ok((jar.add(c), Json(signed_in(&admin))))
+}
+
+/// Watch history belongs to the library it was made in (its ids): Playfish doesn't move it to
+/// another kind of library yet, so it won't switch while there's any.
+async fn no_history_elsewhere(s: &AppState, to: &str) -> AppResult<()> {
+    let Some(now) = s.source().await else { return Ok(()) };
+    if now.kind() == to {
+        return Ok(());
     }
-    client.check().await.map_err(|e| bad(format!("{e:#}")))?;
-    s.connect(client, &b.api_key).await.map_err(AppError::Internal)?;
-    tracing::info!("connected to Blofish at {} (by {})", b.blofish_url.trim(), user.username);
-    crate::access::seen(&s.db, user.id, &user.username, &user.role).await?;
-    let c = session_cookie(&s, &user).await?;
-    Ok((jar.add(c), Json(signed_in(&user))))
+    let watched: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM progress").fetch_one(&s.db).await?;
+    if watched > 0 {
+        let from = if now.kind() == "blofish" { "Blofish's library" } else { "Playfish's own library" };
+        return Err(bad(format!("Playfish has watch history from {from}, and can't move it to another library yet")));
+    }
+    Ok(())
 }
 
 /// The answer to a sign-in (the main profile; the web app asks for the status next).
-fn signed_in(u: &BlofishUser) -> User {
+fn signed_in(u: &crate::accounts::Account) -> User {
     User {
-        user_id: u.id,
+        user_id: u.user_id,
         username: u.username.clone(),
         role: u.role.clone(),
-        account_id: u.id,
+        account_id: u.user_id,
         account_name: u.username.clone(),
         account_role: u.role.clone(),
         main: true,
@@ -286,13 +383,27 @@ struct Credentials {
     password: String,
 }
 
-/// Signs in with a Blofish account.
+/// Signs in with a Playfish account.
 async fn login(State(s): State<AppState>, jar: CookieJar, Json(b): Json<Credentials>) -> AppResult<(CookieJar, Json<User>)> {
-    let client = s.client().await?;
-    let user = client.login(&b.username, &b.password).await?.ok_or_else(|| bad("wrong username or password"))?;
-    crate::access::seen(&s.db, user.id, &user.username, &user.role).await?;
+    let user = crate::accounts::sign_in(&s, &b.username, &b.password).await?.ok_or_else(|| bad("wrong username or password"))?;
     let c = session_cookie(&s, &user).await?;
     Ok((jar.add(c), Json(signed_in(&user))))
+}
+
+#[derive(Deserialize)]
+struct NewPassword {
+    current: String,
+    new: String,
+}
+
+/// Changes the signed-in account's own password (with the one it has now).
+async fn change_password(State(s): State<AppState>, SignedIn(u): SignedIn, jar: CookieJar, Json(b): Json<NewPassword>) -> AppResult<StatusCode> {
+    crate::accounts::sign_in(&s, &u.account_name, &b.current).await?.ok_or_else(|| bad("that isn't your password now"))?;
+    crate::accounts::set_password(&s.db, u.account_id, &b.new).await?;
+    // (Signed out everywhere else.)
+    let token = session_token(&jar).await.unwrap_or_default();
+    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token != ?").bind(u.account_id).bind(token).execute(&s.db).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn logout(State(s): State<AppState>, jar: CookieJar) -> AppResult<(CookieJar, StatusCode)> {
@@ -329,12 +440,37 @@ impl Guard {
     pub fn artist(&self, id: i64) -> AppResult<()> {
         Self::check(self.access.unlimited() || self.view().artist_ok(&self.snap, id))
     }
+
+    /// Whether a root folder's library isn't one kept off the Home screen.
+    fn folder_on_home(&self, off_home: &std::collections::HashSet<i64>, root_folder_id: i64) -> bool {
+        off_home.is_empty() || !self.snap.libraries.iter().any(|l| off_home.contains(&l.id) && l.root_folders.iter().any(|r| r.id == root_folder_id))
+    }
+
+    /// A movie for the Home screen: one they may watch, from a library that's on Home.
+    pub fn home_movie(&self, off_home: &std::collections::HashSet<i64>, id: i64) -> bool {
+        self.movie(id).is_ok() && self.snap.movies.iter().find(|m| m.id == id).is_some_and(|m| self.folder_on_home(off_home, m.root_folder_id))
+    }
+
+    /// A series for the Home screen (see home_movie).
+    pub fn home_series(&self, off_home: &std::collections::HashSet<i64>, id: i64) -> bool {
+        self.series(id).is_ok() && self.snap.series.iter().find(|x| x.id == id).is_some_and(|x| self.folder_on_home(off_home, x.root_folder_id))
+    }
 }
 
-async fn libraries(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Library>>> {
+/// A library, with Playfish's own setting for it.
+#[derive(Serialize)]
+struct LibraryOut {
+    #[serde(flatten)]
+    library: Library,
+    /// Its titles are on the Home screen.
+    on_home: bool,
+}
+
+async fn libraries(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<LibraryOut>>> {
     let g = Guard::of(&s, &u).await?;
+    let off_home = crate::libraries::off_home(&s.db).await?;
     let v = g.view();
-    Ok(Json(g.snap.libraries.iter().filter(|l| v.library_ok(l.id)).cloned().collect()))
+    Ok(Json(g.snap.libraries.iter().filter(|l| v.library_ok(l.id)).map(|l| LibraryOut { library: l.clone(), on_home: !off_home.contains(&l.id) }).collect()))
 }
 
 async fn movies(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Movie>>> {
@@ -394,21 +530,45 @@ struct WidthQ {
     w: u32,
 }
 
-/// An album's cover from its folder, through Blofish (which resizes and caches it).
+/// An album's cover from its folder: through Blofish (which resizes and caches it), or from the
+/// album's folder in Playfish's own library.
 async fn album_cover(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>, Query(q): Query<WidthQ>) -> AppResult<Response> {
-    blofish_picture(&s, &format!("/albums/{id}/cover?w={}", q.w)).await
+    match s.client().await? {
+        Source::Blofish(_) => blofish_picture(&s, &format!("/albums/{id}/cover?w={}", q.w)).await,
+        Source::Local(l) => {
+            let dir = l.album_dir(id).await?;
+            let cover = tokio::task::spawn_blocking(move || libfish_images::folder_cover(&dir)).await.ok().flatten().ok_or(AppError::NotFound)?;
+            local_picture(&s, &cover, q.w).await
+        }
+    }
 }
 
-/// The picture of a movie that isn't on TMDB (a frame from its video), through Blofish (which
-/// makes and keeps it). Only for whoever may see the movie.
+/// The picture of a movie that isn't on TMDB: a frame from its video, made (and kept) by Blofish
+/// or Playfish. Only for whoever may see the movie.
 async fn movie_frame(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, Query(q): Query<WidthQ>) -> AppResult<Response> {
     Guard::of(&s, &u).await?.movie(id)?;
-    blofish_picture(&s, &format!("/movies/{id}/frame?w={}", q.w)).await
+    match s.client().await? {
+        Source::Blofish(_) => blofish_picture(&s, &format!("/movies/{id}/frame?w={}", q.w)).await,
+        Source::Local(l) => local_picture(&s, &l.movie_frame(id).await?.ok_or(AppError::NotFound)?, q.w).await,
+    }
+}
+
+/// The picture of a series that isn't on TMDB, in Playfish's own library: a frame of its first episode.
+async fn series_frame(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, Query(q): Query<WidthQ>) -> AppResult<Response> {
+    Guard::of(&s, &u).await?.series(id)?;
+    let l = s.local().await.ok_or(AppError::NotFound)?;
+    local_picture(&s, &l.series_frame(id).await?.ok_or(AppError::NotFound)?, q.w).await
+}
+
+/// A picture file, through Playfish's cache (resized for `w`).
+async fn local_picture(s: &AppState, path: &std::path::Path, w: u32) -> AppResult<Response> {
+    let bytes = s.images.local(path, libfish_images::snap(w)).await.map_err(|_| AppError::NotFound)?;
+    Ok(libfish_images::response(bytes, 86400))
 }
 
 /// A picture Blofish serves (`path` under its /api), passed on.
 async fn blofish_picture(s: &AppState, path: &str) -> AppResult<Response> {
-    let r = s.client().await?.get_raw(path).await?;
+    let r = s.blofish().await.ok_or(AppError::NotFound)?.get_raw(path).await?;
     if !r.status().is_success() {
         return Err(AppError::NotFound);
     }
@@ -846,15 +1006,9 @@ async fn markers(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((k
 struct TrailerInfo {
     /// A trailer file beside the movie, to stream.
     local: Option<String>,
-    /// A YouTube video id (from TMDB, through Blofish).
+    /// A YouTube video id (from TMDB).
     youtube: Option<String>,
     name: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct BlofishTrailer {
-    key: String,
-    name: String,
 }
 
 /// A movie's trailer file: "<movie>-trailer.mkv", "trailer.mp4", or a video in a Trailers folder.
@@ -886,14 +1040,14 @@ fn local_trailer(movie: &std::path::Path) -> Option<std::path::PathBuf> {
 async fn trailer(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((kind, id)): Path<(String, i64)>) -> AppResult<Json<TrailerInfo>> {
     let guard = Guard::of(&s, &u).await?;
     let client = s.client().await?;
-    let (path, blofish_path) = match kind.as_str() {
+    let path = match kind.as_str() {
         "movie" => {
             guard.movie(id)?;
-            (client.movie(id).await?.file.map(|f| s.local_path(&f.path)), format!("/movies/{id}/trailer"))
+            client.movie(id).await?.file.map(|f| s.local_path(&f.path))
         }
         "series" => {
             guard.series(id)?;
-            (None, format!("/series/{id}/trailer"))
+            None
         }
         _ => return Err(AppError::NotFound),
     };
@@ -901,7 +1055,7 @@ async fn trailer(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((k
         Some(p) => tokio::task::spawn_blocking(move || local_trailer(&p)).await.ok().flatten().map(|_| format!("/api/trailer-file/movie/{id}")),
         None => None,
     };
-    let yt: Option<BlofishTrailer> = client.get(&blofish_path).await.ok();
+    let yt = client.trailer(&kind, id).await;
     Ok(Json(TrailerInfo { local, name: yt.as_ref().map(|t| t.name.clone()), youtube: yt.map(|t| t.key) }))
 }
 
@@ -1136,17 +1290,24 @@ async fn progress(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((
     ))
 }
 
-/// Movies and episodes someone started and hasn't finished, latest first.
+/// Movies and episodes someone started and hasn't finished, latest first: Home's Continue
+/// watching (so not those of libraries kept off Home, nor any they may no longer watch).
 async fn continue_watching(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Progress>>> {
-    Ok(Json(
-        sqlx::query_as(
-            "SELECT * FROM progress WHERE user_id = ? AND kind IN ('movie', 'episode') AND watched = 0 AND hidden = 0 AND position >= 30
-             ORDER BY updated_at DESC LIMIT 20",
-        )
-        .bind(u.user_id)
-        .fetch_all(&s.db)
-        .await?,
-    ))
+    let all: Vec<Progress> = sqlx::query_as(
+        "SELECT * FROM progress WHERE user_id = ? AND kind IN ('movie', 'episode') AND watched = 0 AND hidden = 0 AND position >= 30
+         ORDER BY updated_at DESC LIMIT 200",
+    )
+    .bind(u.user_id)
+    .fetch_all(&s.db)
+    .await?;
+    let g = Guard::of(&s, &u).await?;
+    let off_home = crate::libraries::off_home(&s.db).await?;
+    let shown = |p: &Progress| match (p.kind.as_str(), p.series_id) {
+        ("movie", _) => g.home_movie(&off_home, p.item_id),
+        ("episode", Some(series)) => g.home_series(&off_home, series),
+        _ => false,
+    };
+    Ok(Json(all.into_iter().filter(|p| shown(p)).take(20).collect()))
 }
 
 /// Everything someone has started or watched (for badges and the Unwatched filter).

@@ -3,7 +3,7 @@
 A native tvOS app (SwiftUI and Apple's own player), since tvOS has no web view. It uses the same
 API as Playfish's web app:
 
-- sign in with your Blofish account, and pick a profile (with its PIN);
+- sign in with your Playfish account, and pick a profile (with its PIN);
 - Home: Continue watching, Next up, and recently added movies and series;
 - a tab for each movie and series library;
 - movie and series pages, with resume or start from the beginning;
