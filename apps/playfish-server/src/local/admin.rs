@@ -48,6 +48,9 @@ struct SourceInfo {
     /// "blofish" or "local" (None: not set up).
     kind: Option<&'static str>,
     blofish_url: Option<String>,
+    /// The Blofish key's kind: "read" (plays the library) or "service" (also acts for people).
+    /// None: Blofish couldn't say.
+    blofish_key: Option<String>,
     tmdb: Tmdb,
     scanning: bool,
     last_scan: Option<scan::Last>,
@@ -62,9 +65,15 @@ async fn tmdb_info(s: &AppState) -> AppResult<Tmdb> {
 async fn source(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<SourceInfo>> {
     admin(&u)?;
     let src = s.source().await;
+    let blofish = s.blofish().await;
+    let blofish_key = match &blofish {
+        Some(c) => c.key_info().await.map_err(|e| tracing::warn!("Blofish's key: {e:#}")).ok().map(|k| k.kind),
+        None => None,
+    };
     Ok(Json(SourceInfo {
         kind: src.as_ref().map(|x| x.kind()),
-        blofish_url: s.blofish().await.map(|c| c.base().to_string()),
+        blofish_url: blofish.map(|c| c.base().to_string()),
+        blofish_key,
         tmdb: tmdb_info(&s).await?,
         scanning: scan::running(),
         last_scan: scan::last(),

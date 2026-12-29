@@ -8,7 +8,7 @@
 # first visit it asks which:
 # - Your media folders: choose them (as the container sees them: under /data), optionally give a
 #   TMDB key for posters and details, and make the first admin account. Playfish scans them itself.
-# - Blofish: its address (PLAYFISH_BLOFISH_URL fills it in) and an API key made in Blofish
+# - Blofish: its address (PLAYFISH_BLOFISH_URL fills it in) and a service key made in Blofish
 #   (Settings → Users → API keys). Mount the same share at /data as Blofish does.
 # The media is read-only to Playfish. To convert video on a GPU, add docker-compose.gpu-intel.yml
 # or docker-compose.gpu-nvidia.yml.

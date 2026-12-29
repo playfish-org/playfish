@@ -14,6 +14,7 @@ mod accounts;
 mod admin;
 mod analysis;
 mod api;
+mod blofish_api;
 mod db;
 mod error;
 mod fingerprint;

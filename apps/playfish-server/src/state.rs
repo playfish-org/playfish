@@ -168,6 +168,15 @@ impl AppState {
         Ok(())
     }
 
+    /// Another key for the Blofish Playfish plays from: saved, and used from now on (the library
+    /// stays as it is: it's the same Blofish).
+    pub async fn set_blofish_key(&self, client: BlofishClient, key: &str) -> anyhow::Result<()> {
+        db::set_setting(&self.db, "blofish_api_key", key.trim()).await?;
+        *self.source.write().await = Some(Source::Blofish(client));
+        self.wake.notify_one();
+        Ok(())
+    }
+
     /// Plays Playfish's own library from now on (from setup): scanned, and loaded afresh.
     pub async fn use_local(&self) -> anyhow::Result<()> {
         db::set_setting(&self.db, "library_source", "local").await?;

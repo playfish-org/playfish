@@ -47,8 +47,11 @@ where the media is mounted, read-only) and make Playfish's first admin account. 
 else in Playfish, under Users.
 
 **With Blofish:** choose **Blofish** instead, and give Blofish's address
-(`PLAYFISH_BLOFISH_URL` in `.env` fills it in) and an API key made in Blofish under Settings →
-Users → API keys. Mount the same media share at `/data` as Blofish does.
+(`PLAYFISH_BLOFISH_URL` in `.env` fills it in) and a service key made in Blofish under Settings →
+Users → API keys. Mount the same media share at `/data` as Blofish does. A service key lets Playfish
+act in Blofish for the people signed in to Playfish (each account is tied to the Blofish user of the
+same name, or a new one); a read key only plays the library. The key can be changed later under
+Admin → Libraries.
 
 **Released images:** instead of building, use `ghcr.io/playfish-org/playfish-server` from the
 [releases](https://github.com/playfish-org/playfish/releases), for x86 and ARM (`:latest` or a

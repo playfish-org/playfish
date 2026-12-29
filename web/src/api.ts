@@ -63,6 +63,7 @@ export interface ScanReport { added: number; updated: number; removed: number; m
 export interface SourceInfo {
   kind: LibrarySource | null;
   blofish_url: string | null;
+  blofish_key: "read" | "service" | null;   // the Blofish key's kind (null: Blofish couldn't say)
   tmdb: { key_set: boolean; key_given: boolean; region: string };
   scanning: boolean;
   last_scan: { at: string; report: ScanReport } | null;
@@ -246,6 +247,7 @@ export const api = {
   setLibrarySettings: (l: LibrarySettings) => request<LibrarySettings>("PUT", `/admin/libraries/${l.library_id}`, l),
   source: () => get<SourceInfo>("/admin/source"),
   setTmdb: (t: { api_key?: string; region: string }) => request<SourceInfo>("PUT", "/admin/source/tmdb", t),
+  setBlofishKey: (api_key: string) => request<{ kind: "read" | "service" }>("PUT", "/admin/source/blofish-key", { api_key }),
   mediaLibraries: () => get<MediaLibrary[]>("/admin/media-libraries"),
   addMediaLibrary: (l: Omit<MediaLibrary, "id">) => request<MediaLibrary[]>("POST", "/admin/media-libraries", l),
   editMediaLibrary: (l: MediaLibrary) => request<MediaLibrary[]>("PUT", `/admin/media-libraries/${l.id}`, l),

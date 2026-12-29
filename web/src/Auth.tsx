@@ -166,7 +166,7 @@ export function Setup({ suggestedUrl, firstAdmin, tmdbKeyGiven }: { suggestedUrl
           <>
             <h1>Connect to Blofish</h1>
             <p className="muted">
-              Playfish plays the library Blofish keeps. In Blofish, make a key under Settings → Users → API keys.{" "}
+              Playfish plays the library Blofish keeps. In Blofish, make a service key under Settings → Users → API keys.{" "}
               {firstAdmin ? "Then make Playfish's first admin account: you add everyone else in Playfish, under Users." : "Then sign in as one of Playfish's admins."}
             </p>
             <label className="field">

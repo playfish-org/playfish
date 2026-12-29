@@ -282,6 +282,7 @@ export function LibrariesPage() {
     <div className="page">
       <PageHeader title="Libraries" subtitle="Who can watch each library, and whether its titles are on the Home screen" />
       <OwnLibraries />
+      <BlofishConnection />
       {libs.isPending || settings.isPending || people.isPending ? (
         <Loading />
       ) : failed ? (
@@ -527,6 +528,88 @@ function MediaLibraryDialog({ lib, onClose }: { lib: MediaLibrary | null; onClos
       <Button size="sm" onClick={() => setFolders([...folders, ""])}>
         Another folder
       </Button>
+      {error && <div className="form-error">{error}</div>}
+    </Modal>
+  );
+}
+
+/** The Blofish Playfish plays from: its address, and what Playfish's key for it may do. */
+function BlofishConnection() {
+  const source = useQuery({ queryKey: ["source"], queryFn: api.source });
+  const [changing, setChanging] = useState(false);
+  const info = source.data;
+  if (info?.kind !== "blofish") return null;
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h3>Blofish</h3>
+        <div className="pf-row-buttons">
+          <Button size="sm" onClick={() => setChanging(true)}>
+            Change key…
+          </Button>
+        </div>
+      </div>
+      <p className="small">
+        <span className="mono">{info.blofish_url}</span>{" "}
+        {info.blofish_key === "service" ? (
+          <Badge tone="accent">service key</Badge>
+        ) : info.blofish_key === "read" ? (
+          <Badge>read key</Badge>
+        ) : (
+          <Badge tone="bad">key not working</Badge>
+        )}
+      </p>
+      <p className="muted small">
+        {info.blofish_key === "service"
+          ? "Playfish plays Blofish's library, and can act in Blofish for the people signed in here."
+          : info.blofish_key === "read"
+            ? "Playfish plays Blofish's library. To request titles and follow downloads from Playfish, give it a service key (Blofish → Settings → Users → API keys)."
+            : "Blofish didn't answer with this key: it may be down, or the key may have been revoked."}
+      </p>
+      {changing && <BlofishKeyDialog onClose={() => setChanging(false)} />}
+    </section>
+  );
+}
+
+function BlofishKeyDialog({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setBlofishKey(key.trim());
+      await qc.invalidateQueries({ queryKey: ["source"] });
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Blofish key"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} disabled={!key.trim()} onClick={() => void save()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <p className="muted small">
+        Make a key in Blofish (Settings → Users → API keys). A service key lets Playfish act for its people in Blofish; a read key only plays the library.
+        Playfish checks it with Blofish before using it.
+      </p>
+      <label className="field">
+        <span className="field-label">API key</span>
+        <input autoFocus value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off" className="mono" placeholder="bfk_…" />
+      </label>
       {error && <div className="form-error">{error}</div>}
     </Modal>
   );

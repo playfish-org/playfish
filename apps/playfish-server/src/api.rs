@@ -70,6 +70,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::admin::routes())
         .merge(crate::local::admin::routes())
         .merge(crate::profiles::routes())
+        .merge(crate::blofish_api::routes())
         .fallback(|| async { AppError::NotFound })
 }
 
