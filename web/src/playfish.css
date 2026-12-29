@@ -271,6 +271,9 @@ html.tv .sidebar .pf-whoami > span:last-child {
 }
 html.tv .sidebar:focus-within .pf-whoami > span:last-child { opacity: 1; transition-delay: 0.08s; }
 html.tv .sidebar .pf-whoami { white-space: nowrap; }
+/* Its menu opens above it: the foot (which clips the name while the menu is a strip) lets it out. */
+html.tv .sidebar .sidebar-foot:has(.pf-pop-menu) { overflow: visible; }
+html.tv .sidebar .sidebar-foot .pf-pop-menu { min-width: 0; max-height: none; font-size: 1rem; }
 /* Closed, the libraries are one icon (or the open library's own). */
 .pf-libs-icon { display: none; }
 html.tv .sidebar:not(:focus-within) .pf-libs .nav-link:not(.active):not(.pf-libs-icon) { display: none; }

@@ -854,6 +854,34 @@ test("About in the TV app with a newer app on GitHub: UPDATE has the app install
   await expect(about).toHaveCount(0);
 });
 
+test("the profile menu on a TV: OK on your name opens it in front of the menu, not cut off", async ({ page }) => {
+  // (A TV whose system asks for light colours: the TV layout stays dark, its text light.)
+  await page.emulateMedia({ colorScheme: "light" });
+  await serve(page, { layout: "on" });
+  await page.goto("/watchlist");
+  const me = page.locator(".sidebar .pf-whoami");
+  await me.focus();
+  await page.keyboard.press("Enter");
+  const about = page.getByRole("button", { name: "About Playfish" });
+  await expect(about).toBeVisible();
+  // What's on screen in the middle of each of its choices is that choice (nothing covers or clips it).
+  // (Once the menu has slid open.) What's on screen at both ends of each of its choices is that
+  // choice: nothing covers it, and the menu's edges don't cut it off.
+  for (const item of await page.locator(".sidebar .pf-pop-menu > :is(button, a)").all()) {
+    const shown = () =>
+      item.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.left + 4, r.right - 4].every((x) => {
+          const at = document.elementFromPoint(x, r.top + r.height / 2);
+          return !!at && (at === el || el.contains(at));
+        });
+      });
+    await expect.poll(shown, { message: (await item.textContent()) ?? "" }).toBe(true);
+  }
+  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCSS("color", "rgb(226, 233, 238)");
+  await expect(page.locator(".sidebar .pf-whoami strong, .sidebar .pf-whoami > span:last-child > :first-child").first()).not.toHaveCSS("color", "rgb(29, 40, 48)");
+});
+
 test("About from the profile menu, with a newer Playfish on the server: UPDATE reloads", async ({ page }) => {
   // (Declined at start-up before: About still offers it.)
   await page.addInitScript(() => localStorage.setItem("fish.update.skipped", JSON.stringify(["web:a-newer-build"])));
@@ -910,6 +938,33 @@ test("At start-up, a newer Playfish on the server asks too; Back declines it", a
   await page.keyboard.press("Escape");
   await expect(ask).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("fish.update.skipped"))).toBe('["web:a-newer-build"]');
+});
+
+test("left on, it finds a deploy: when it's back on the screen, and every ten minutes", async ({ page }) => {
+  await page.clock.install();
+  await serve(page, { layout: "on" });
+  let looks = 0;
+  let build = "test-build";
+  await page.route("**/api/about", (route) => (looks++, route.fulfill({ json: { name: "Playfish", version: VERSION, build } })));
+  await page.goto("/watchlist");
+  // The look at start-up: nothing newer.
+  await page.clock.runFor(2000);
+  await expect.poll(() => looks).toBe(1);
+  const ask = page.getByRole("dialog", { name: "Playfish" });
+  // Deployed; the app goes away and comes back a minute later: it asks.
+  build = "deployed-later";
+  await page.clock.runFor(61_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(ask.getByRole("status")).toContainText("A newer build of Playfish is ready");
+  await ask.getByRole("button", { name: "No thanks" }).click();
+  await expect(ask).toHaveCount(0);
+  // Back again at once: not asked again (once a minute at most), and that build was declined.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(looks).toBe(2);
+  // Another deploy, and the app just stays on the screen: within ten minutes it asks.
+  build = "deployed-again";
+  await page.clock.runFor(10 * 60_000);
+  await expect(ask.getByRole("status")).toContainText("A newer build of Playfish is ready");
 });
 
 test("At start-up with nothing newer: no question", async ({ page }) => {

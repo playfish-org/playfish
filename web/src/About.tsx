@@ -31,8 +31,9 @@ export function useAboutOpen(): [boolean, () => void] {
  * app download and install it; a new app brings the new page with it anyway), else the web app's
  * (a newer Playfish on the server than this page: UPDATE reloads).
  */
-export async function findUpdate(): Promise<UpdateOffer | null> {
-  return (await newerTvApp({ tv: bridge(), repo: "playfish-org/playfish", tag: "playfish-tv-", name: "Playfish" })) ?? newerWebBuild("Playfish");
+/** (`fresh`: GitHub is asked now, as About does, not at most every half hour.) */
+export async function findUpdate(fresh = false): Promise<UpdateOffer | null> {
+  return (await newerTvApp({ tv: bridge(), repo: "playfish-org/playfish", tag: "playfish-tv-", name: "Playfish", fresh })) ?? newerWebBuild("Playfish");
 }
 
 /** The dialog itself: About (CLOSE), or the start-up question about an update (NO THANKS). */
@@ -60,7 +61,7 @@ function Dialog({ status, onUpdate, onClose, closeLabel }: { status: AboutStatus
 
 /** The About dialog: the versions, and an update when there is one (looked for as it opens). */
 export default function About({ onClose }: { onClose: () => void }) {
-  const q = useQuery({ queryKey: ["update"], queryFn: findUpdate, staleTime: 0, gcTime: 0, retry: false });
+  const q = useQuery({ queryKey: ["update"], queryFn: () => findUpdate(true), staleTime: 0, gcTime: 0, retry: false });
   sawUpdate(q.data);
   return (
     <Dialog
