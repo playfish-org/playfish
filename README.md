@@ -31,7 +31,9 @@ Its library comes from one of two places, chosen at setup:
 - **Blofish**, read with an API key. Blofish finds, downloads and sorts the library; Playfish
   plays it. With a service key, Playfish also has **Discover** (Blofish's: find titles and
   request them) and **Requests** (requests on their way, then Play), switched on per person under
-  Users, leaving out what each person's limits don't allow.
+  Users, leaving out what each person's limits don't allow. Admins also get Blofish's own admin
+  pages under Admin's **Blofish** heading: approvals, the library, activity and torrents, indexers,
+  Blofish's settings and its services, so Blofish's own web app is rarely needed.
 
 Either way, Playfish keeps its own data: accounts, who watched what, profiles and settings.
 

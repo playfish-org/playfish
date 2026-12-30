@@ -97,6 +97,16 @@ const SLIDERS = (
   </svg>
 );
 
+/** Blofish's admin pages, in the menu: each entry, and the pages it's the menu's place for. */
+const BLOFISH_ADMIN: { to: string; label: string; icon: ReactNode; at: RegExp }[] = [
+  { to: "/blofish/requests", label: "Approvals", icon: Icons.requests, at: /^\/blofish\/requests/ },
+  { to: "/blofish/library", label: "Library", icon: Icons.movies, at: /^\/blofish\/(library|wanted|movies|tv|music|books)(\/|$)/ },
+  { to: "/blofish/activity", label: "Activity", icon: Icons.activity, at: /^\/blofish\/(activity|torrents)(\/|$)/ },
+  { to: "/blofish/indexers", label: "Indexers", icon: Icons.indexers, at: /^\/blofish\/indexers(\/|$)/ },
+  { to: "/blofish/settings", label: "Blofish settings", icon: Icons.settings, at: /^\/blofish\/settings(\/|$)/ },
+  { to: "/blofish/system", label: "Services", icon: Icons.system, at: /^\/blofish\/system(\/|$)/ },
+];
+
 const KIND_ICON: Record<string, ReactNode> = { movie: Icons.movies, tv: Icons.tv, music: Icons.music };
 
 function Layout({ user, blofish }: { user: User; blofish: boolean }) {
@@ -177,6 +187,17 @@ function Layout({ user, blofish }: { user: User; blofish: boolean }) {
               <span>Preferences</span>
             </NavLink>
           </div>
+          {user.role === "admin" && blofish && (
+            <div className="nav-section">
+              <div className="nav-title">Blofish</div>
+              {BLOFISH_ADMIN.map((e) => (
+                <NavLink key={e.to} to={e.to} className={() => (e.at.test(location.pathname) ? "nav-link active" : "nav-link")}>
+                  {e.icon}
+                  <span>{e.label}</span>
+                </NavLink>
+              ))}
+            </div>
+          )}
           {user.role === "admin" && (
             <div className="nav-section">
               <div className="nav-title">Admin</div>

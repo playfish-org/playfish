@@ -2,12 +2,13 @@
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// Explore (Blofish's Discover and requests) and Downloads, through Playfish's pass-through.
+// Discover (Blofish's) and Requests, and Blofish's admin pages, through Playfish's pass-through.
 
 // Blofish's pages come from libfish (web/blofish) and call Blofish through /api/blofish, which
 // Playfish passes on for the person signed in (and leaves out what they may not watch). They sit
 // under /blofish/…, with a cache of their own: their lists have the same names as Playfish's.
 
+import { lazy, Suspense } from "react";
 import { Link, Navigate, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Badge, EmptyState, ErrorState, Loading, PageHeader, Poster, Progress } from "@libfish/web/components/ui";
@@ -27,8 +28,11 @@ import type { User } from "./api";
 
 setApiBase("/api/blofish");
 setRouteBase("/blofish");
-// Blofish's library pages aren't in Playfish (yet); a title that's there opens to Play.
-setHost({ libraryPages: false, watch: (kind, id) => (kind === "movie" ? `/movie/${id}` : `/series/${id}`) });
+// A title that's in the library opens to Play (and, for admins, to Blofish's page for it too).
+setHost({ libraryPages: true, watch: (kind, id) => (kind === "movie" ? `/movie/${id}` : `/series/${id}`) });
+
+// Blofish's admin pages: fetched when an admin first opens one.
+const BlofishAdmin = lazy(() => import("./BlofishAdmin"));
 
 /** Where Explore is (App.tsx has it too, so the menu doesn't load this file). */
 const EXPLORE_PATH = "/blofish/discover";
@@ -67,8 +71,21 @@ function AsBlofishUser({ user }: { user: User }) {
         {user.explore && <Route path="discover/:mediaType/:tmdbId" element={<DiscoverDetailPage />} />}
         {user.explore && <Route path="requests" element={<Requests />} />}
         {user.downloads && <Route path="downloads" element={<Downloads user={user} />} />}
-        {/* (Somewhere else under /blofish/: their own part of it.) */}
-        <Route path="*" element={user.explore ? <NotFound /> : <Navigate to="/blofish/downloads" replace />} />
+        {/* Admins: Blofish's admin pages. Others, somewhere else under /blofish/: their own part of it. */}
+        <Route
+          path="*"
+          element={
+            user.role === "admin" ? (
+              <Suspense fallback={<Loading />}>
+                <BlofishAdmin />
+              </Suspense>
+            ) : user.explore ? (
+              <NotFound />
+            ) : (
+              <Navigate to="/blofish/downloads" replace />
+            )
+          }
+        />
       </Routes>
     </AuthProvider>
   );

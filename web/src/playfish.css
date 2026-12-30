@@ -458,3 +458,8 @@ a.pf-download-title:hover { text-decoration: underline; }
 .pf-download-progress { display: grid; gap: 6px; }
 html.tv .pf-download { padding: 16px; }
 html.tv .pf-download-poster { width: 84px; }
+
+/* Blofish's admin pages that belong together (its libraries and Wanted; Activity and Torrents): a
+   row of tabs above the page, lined up with it. */
+.pf-blofish-tabs { margin: 20px 32px -8px; max-width: calc(1500px - 64px); }
+.pf-blofish-tabs a.tab { text-decoration: none; }

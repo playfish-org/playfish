@@ -223,7 +223,12 @@ function LibrariesCell({ person, all, name }: { person: Person; all: PlayfishLib
 function AccessDialog({ person, onClose }: { person: Person; onClose: () => void }) {
   const qc = useQueryClient();
   const libs = useQuery({ queryKey: ["libraries"], queryFn: api.libraries });
+  const settings = useQuery({ queryKey: ["library-settings"], queryFn: api.librarySettings });
   const [a, setA] = useState<Access>(person.access);
+  // Libraries kept to the people chosen (Admin → Libraries) that this person isn't one of: off
+  // unless switched on here, which makes them one of the people chosen.
+  const [kept, setKept] = useState<Set<number>>(new Set(person.blocked));
+  const keptLib = (id: number) => settings.data?.find((x) => x.library_id === id && x.users !== null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const all = (libs.data ?? []).filter((l) => playable(l.kind));
@@ -234,12 +239,26 @@ function AccessDialog({ person, onClose }: { person: Person; onClose: () => void
     else next.delete(id);
     setA({ ...a, libraries: all.every((l) => next.has(l.id)) ? null : [...next] });
   };
+  const switchKept = (id: number, on: boolean) => {
+    const next = new Set(kept);
+    if (on) next.delete(id);
+    else next.add(id);
+    setKept(next);
+    if (on && !chosen.has(id)) toggleLib(id, true);
+  };
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
       await api.setAccess(person.user_id, a);
-      await qc.invalidateQueries({ queryKey: ["people"] });
+      // Kept libraries switched on or off: the person joins or leaves their people chosen.
+      for (const l of all) {
+        const set = keptLib(l.id);
+        if (!set || kept.has(l.id) === person.blocked.includes(l.id)) continue;
+        const others = (set.users ?? []).filter((u) => u !== person.user_id);
+        await api.setLibrarySettings({ ...set, users: kept.has(l.id) ? others : [...others, person.user_id] });
+      }
+      await Promise.all([qc.invalidateQueries({ queryKey: ["people"] }), qc.invalidateQueries({ queryKey: ["library-settings"] })]);
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -263,14 +282,28 @@ function AccessDialog({ person, onClose }: { person: Person; onClose: () => void
       <h4 className="pf-subhead">Libraries</h4>
       <div className="pf-checks">
         {all.map((l) =>
-          person.blocked.includes(l.id) ? (
-            <Toggle key={l.id} checked={false} disabled onChange={() => {}} label={l.name} title="Kept to other people: change it in Libraries" />
+          keptLib(l.id) ? (
+            <Toggle
+              key={l.id}
+              checked={!kept.has(l.id) && chosen.has(l.id)}
+              onChange={(on) => switchKept(l.id, on)}
+              label={l.name}
+              title={`Kept to the people chosen in Libraries: on makes ${person.username} one of them`}
+            />
           ) : (
             <Toggle key={l.id} checked={chosen.has(l.id)} onChange={(on) => toggleLib(l.id, on)} label={l.name} />
           ),
         )}
       </div>
-      {all.some((l) => person.blocked.includes(l.id)) && <p className="muted small">Libraries that are off and greyed out are kept to other people (Admin → Libraries).</p>}
+      {all.some((l) => keptLib(l.id)) && (
+        <p className="muted small">
+          {all
+            .filter((l) => keptLib(l.id))
+            .map((l) => l.name)
+            .join(", ")}{" "}
+          {all.filter((l) => keptLib(l.id)).length === 1 ? "is" : "are"} kept to the people chosen (Admin → Libraries): off for everyone else, unless switched on here.
+        </p>
+      )}
       <h4 className="pf-subhead">Age limit</h4>
       <div className="pf-modes">
         {LEVELS.map(([lvl, label, hint]) => (

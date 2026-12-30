@@ -1059,10 +1059,10 @@ test("Discover with the remote: Discover's titles, OK opens one, Play on one Pla
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/blofish\/discover\/movie\/501$/);
-  // In Playfish's library: Play opens Playfish's own page for it (not Blofish's library pages).
+  // In Playfish's library: Play opens Playfish's own page for it; an admin also gets Blofish's.
   const play = page.getByRole("link", { name: "Play", exact: true });
   await expect(play).toHaveAttribute("href", "/movie/3");
-  await expect(page.getByText("Open in library")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open in library" })).toHaveAttribute("href", "/blofish/movies/3");
 });
 
 test("Requests: each request's progress while it downloads, Play once it's ready", async ({ page }) => {
@@ -1096,4 +1096,66 @@ test("Requests: each request's progress while it downloads, Play once it's ready
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowRight");
   expect((await focused(page)).name).toBe("a:Play");
+});
+
+test("Blofish's admin pages: in the menu for admins with a Blofish, under their own heading", async ({ page }) => {
+  const entries = ["Approvals", "Library", "Activity", "Indexers", "Blofish settings", "Services"];
+  const menu = async () => {
+    await page.locator(".sidebar a[href='/watchlist']").waitFor({ state: "attached" });
+    return page.locator(".sidebar .nav-link").evaluateAll((els) => els.map((e) => e.textContent?.trim() ?? ""));
+  };
+  await serve(page, { blofish: true, blofishApi: { "GET /me": blofishMe, "GET /requests": [request(1, "Arrival Day", "pending")] } });
+  await page.goto("/");
+  expect(await menu()).toEqual(expect.arrayContaining(entries));
+  // Approvals: Blofish's Requests page, with Approve on what's waiting.
+  await page.goto("/blofish/requests");
+  await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
+  await expect(page.locator(".sidebar a.nav-link.active")).toHaveText("Approvals");
+
+  // Not for users, nor without a Blofish.
+  await page.unrouteAll();
+  const anna = { user_id: 2, username: "anna", role: "user" as const, account_id: 2, account_name: "anna", account_role: "user" as const, explore: true, downloads: true };
+  await serve(page, { blofish: true, who: anna });
+  await page.goto("/");
+  for (const e of entries) expect(await menu()).not.toContain(e);
+  await page.unrouteAll();
+  await serve(page, {});
+  await page.goto("/");
+  for (const e of entries) expect(await menu()).not.toContain(e);
+});
+
+test("Admin → Users: a library kept to some people is off for others, and switching it on makes them one", async ({ page }) => {
+  await serve(page, { layout: "off" });
+  const person = (user_id: number, username: string, role: string, blocked: number[]) => ({
+    user_id, username, role, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-01T00:00:00Z", has_password: true, explore: false, downloads: false,
+    access: { libraries: null, max_level: 4, allow_unrated: false, max_quality: "original" }, blocked,
+  });
+  const libraries: unknown[] = [];
+  const access: unknown[] = [];
+  // Series (2) is kept to sam: alex doesn't have it.
+  await page.route((url) => url.pathname.startsWith("/api/admin/"), async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path === "/api/admin/users") return route.fulfill({ json: [person(1, "tester", "admin", []), person(2, "alex", "user", [2]), person(3, "sam", "user", [])] });
+    if (path === "/api/admin/libraries") return route.fulfill({ json: [{ library_id: 1, users: null, on_home: true }, { library_id: 2, users: [3], on_home: true }] });
+    if (req.method() === "PUT" && path === "/api/admin/libraries/2") return (libraries.push(req.postDataJSON()), route.fulfill({ json: req.postDataJSON() }));
+    if (req.method() === "PUT" && path === "/api/admin/users/2/access") return (access.push(req.postDataJSON()), route.fulfill({ json: req.postDataJSON() }));
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto("/admin/users");
+  await page.getByRole("row", { name: /alex/ }).getByRole("button", { name: "Limits…" }).click();
+  const dialog = page.getByRole("dialog");
+  const series = dialog.getByRole("switch", { name: "Series" });
+  // Off by default, and it can be switched on.
+  await expect(series).not.toBeChecked();
+  await expect(series).toBeEnabled();
+  await expect(dialog.getByRole("switch", { name: "Movies" })).toBeChecked();
+  await expect(dialog).toContainText("Series is kept to the people chosen");
+  await dialog.getByText("Series", { exact: true }).click();
+  await expect(series).toBeChecked();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  // alex is one of Series' people now, with sam; nothing else changed.
+  expect(libraries).toEqual([{ library_id: 2, users: [3, 2], on_home: true }]);
+  expect(access).toEqual([{ libraries: null, max_level: 4, allow_unrated: false, max_quality: "original" }]);
 });
