@@ -448,3 +448,9 @@ html.tv .pf-download-poster { width: 84px; }
    row of tabs above the page, lined up with it. */
 .pf-blofish-tabs { margin: 20px 32px -8px; max-width: calc(1500px - 64px); }
 .pf-blofish-tabs a.tab { text-decoration: none; }
+
+/* ------------------------------------------------------------------ A film's TMDB details (TmdbMore.tsx) */
+/* Discover's pieces under a film's own page: a little space above, and on a TV no links out of Playfish. */
+.pf-tmdb { margin-top: 28px; padding-bottom: 32px; }
+html.tv .pf-tmdb { padding: 0; max-width: none; position: relative; z-index: 1; }
+html.tv .pf-tmdb .dd-links { display: none; }

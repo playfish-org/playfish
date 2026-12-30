@@ -22,10 +22,10 @@ use crate::api::CurrentUser;
 use crate::error::{AppError, AppResult, bad};
 use crate::state::AppState;
 use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderName, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, put};
+use axum::routing::{any, get, put};
 use axum::{Json, Router};
 use blofish_client::{Acting, BlofishClient};
 use serde::{Deserialize, Serialize};
@@ -46,7 +46,11 @@ const ANSWERED: [HeaderName; 6] = [
 ];
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/blofish/{*path}", any(pass_on)).route("/admin/source/blofish-key", put(set_key))
+    Router::new()
+        .route("/blofish/{*path}", any(pass_on))
+        .route("/movies/{id}/tmdb", get(movie_tmdb))
+        .route("/series/{id}/tmdb", get(series_tmdb))
+        .route("/admin/source/blofish-key", put(set_key))
 }
 
 /// What an answer holds, for leaving out what someone may not watch.
@@ -203,6 +207,42 @@ async fn pass_on(State(s): State<AppState>, CurrentUser(u): CurrentUser, method:
         }
     }
     reply.body(Body::from_stream(r.bytes_stream())).map_err(|e| AppError::Internal(e.into()))
+}
+
+/// What TMDB says about a film in the library (Discover's page for it, from Blofish: crew, facts,
+/// cast, recommendations and similar titles), for anyone who may watch it, Explore or not. What
+/// they may not watch is left out of the recommendations, as on Discover.
+async fn movie_tmdb(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>) -> AppResult<Response> {
+    crate::api::Guard::of(&s, &u).await?.movie(id)?;
+    let tmdb_id = s.snapshot().await.movies.iter().find(|m| m.id == id).and_then(|m| m.tmdb_id).ok_or(AppError::NotFound)?;
+    tmdb_details(&s, &u, "movie", tmdb_id).await
+}
+
+/// The same for a series.
+async fn series_tmdb(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>) -> AppResult<Response> {
+    crate::api::Guard::of(&s, &u).await?.series(id)?;
+    let tmdb_id = s.snapshot().await.series.iter().find(|x| x.id == id).map(|x| x.tmdb_id).ok_or(AppError::NotFound)?;
+    tmdb_details(&s, &u, "tv", tmdb_id).await
+}
+
+/// Discover's page for a title ("movie" or "tv") from Blofish, as this person may see it.
+async fn tmdb_details(s: &AppState, u: &crate::api::User, media_type: &str, tmdb_id: i64) -> AppResult<Response> {
+    let client = s.blofish().await.ok_or(AppError::NotFound)?;
+    let access = crate::access::for_user(&s.db, u).await?;
+    let limited = !access.unlimited();
+    let ratings = if limited && access.max_level < 4 { "?ratings=1" } else { "" };
+    let acting = Acting { id: u.account_id, username: u.account_name.clone(), role: u.role.clone() };
+    let r = client.forward(Method::GET, &format!("/discover/{media_type}/{tmdb_id}{ratings}"), &acting, HeaderMap::new(), Vec::new()).await?;
+    if !r.status().is_success() {
+        return Err(AppError::Blofish(format!("Blofish couldn't get TMDB's details ({})", r.status())));
+    }
+    let v: serde_json::Value = r.json().await.map_err(|e| AppError::Blofish(format!("unexpected answer from Blofish: {e}")))?;
+    if !limited {
+        return Ok(Json(v).into_response());
+    }
+    let snap = s.snapshot().await;
+    let limits = Limits { access: &access, view: crate::access::View::new(&access, &snap), snap: &snap };
+    limits.filter(Answer::Detail, v).map(|v| Json(v).into_response()).ok_or(AppError::NotFound)
 }
 
 #[derive(Deserialize)]

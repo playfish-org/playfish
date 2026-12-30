@@ -15,6 +15,7 @@ import { api, type Mark, type Progress } from "./api";
 import { AddToPlaylist, Stars, TrailerButton, useRatings, useRefreshState, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
 import { clock, ManageInBlofish, progressOf, tvLayout, useProgress } from "./shared";
 import { TvDetail, TvSeasons } from "./TvDetail";
+import { TmdbMore } from "./TmdbMore";
 
 /** The episode to carry on with: the one in progress, else the first not watched. */
 function nextUp(seasons: SeasonGroup[], progress: Map<string, Progress>): Episode | undefined {
@@ -79,32 +80,36 @@ export default function SeriesPage() {
         actions={actions}
       >
         <TvSeasons series={s} seasons={seasons} progress={progress} start={next?.season ?? seasons[0]?.season} mark={(e) => mark(s, e)} />
+        <TmdbMore kind="tv" id={s.id} />
       </TvDetail>
     );
   return (
-    <MediaHero
-      title={s.title}
-      year={s.year}
-      posterUrl={s.poster_url}
-      backdropUrl={s.backdrop_url}
-      kind="tv"
-      badges={
-        <>
-          {s.certification && <Badge>{s.certification}</Badge>}
-          <Badge>{s.status}</Badge>
-          {watchedAll ? <Badge tone="good">Watched</Badge> : left < all.length && <Badge>{left} left to watch</Badge>}
-        </>
-      }
-      facts={s.genres.join(", ")}
-      actions={actions}
-    >
-      <p className="overview">{s.overview}</p>
-      <div className="pf-seasons">
-        {seasons.map((g) => (
-          <Season key={g.season} series={s} group={g} progress={progress} open={g.season === (next?.season ?? seasons[0]?.season)} />
-        ))}
-      </div>
-    </MediaHero>
+    <>
+      <MediaHero
+        title={s.title}
+        year={s.year}
+        posterUrl={s.poster_url}
+        backdropUrl={s.backdrop_url}
+        kind="tv"
+        badges={
+          <>
+            {s.certification && <Badge>{s.certification}</Badge>}
+            <Badge>{s.status}</Badge>
+            {watchedAll ? <Badge tone="good">Watched</Badge> : left < all.length && <Badge>{left} left to watch</Badge>}
+          </>
+        }
+        facts={s.genres.join(", ")}
+        actions={actions}
+      >
+        <p className="overview">{s.overview}</p>
+        <div className="pf-seasons">
+          {seasons.map((g) => (
+            <Season key={g.season} series={s} group={g} progress={progress} open={g.season === (next?.season ?? seasons[0]?.season)} />
+          ))}
+        </div>
+      </MediaHero>
+      <TmdbMore kind="tv" id={s.id} />
+    </>
   );
 }
 

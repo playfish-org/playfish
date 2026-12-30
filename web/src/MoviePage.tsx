@@ -2,7 +2,8 @@
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// A film's page: Play or Resume, the trailer, watched, watchlist and rating.
+// A film's page: Play or Resume, the trailer, watched, watchlist and rating; then TMDB's crew,
+// facts, cast, recommendations and similar titles.
 
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -12,6 +13,7 @@ import { languageName, resolutionLabel } from "@libfish/web/lib/listView";
 import { api } from "./api";
 import { clock, ManageInBlofish, progressOf, tvLayout, useProgress } from "./shared";
 import { TvDetail } from "./TvDetail";
+import { TmdbMore } from "./TmdbMore";
 import { AddToPlaylist, Stars, TrailerButton, useRatings, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
 
 export default function MoviePage() {
@@ -57,31 +59,36 @@ export default function MoviePage() {
         facts={[m.year && String(m.year), m.certification, m.file && (resolutionLabel(m.file.quality.resolution) || m.file.quality.name), m.genres.slice(0, 3).join(", "), m.language && languageName(m.language), p?.watched && "Watched"]}
         overview={m.overview}
         actions={actions}
-      />
+      >
+        <TmdbMore kind="movie" id={m.id} />
+      </TvDetail>
     );
   return (
-    <MediaHero
-      title={m.title}
-      year={m.year}
-      posterUrl={m.poster_url}
-      backdropUrl={m.backdrop_url}
-      kind="movie"
-      badges={
-        <>
-          {m.certification && <Badge>{m.certification}</Badge>}
-          {m.file && <Badge>{resolutionLabel(m.file.quality.resolution) || m.file.quality.name}</Badge>}
-          {p?.watched && <Badge tone="good">Watched</Badge>}
-        </>
-      }
-      facts={
-        <>
-          {m.genres.join(", ")}
-          {m.language && <span className="muted"> · {languageName(m.language)}</span>}
-        </>
-      }
-      actions={actions}
-    >
-      <p className="overview">{m.overview}</p>
-    </MediaHero>
+    <>
+      <MediaHero
+        title={m.title}
+        year={m.year}
+        posterUrl={m.poster_url}
+        backdropUrl={m.backdrop_url}
+        kind="movie"
+        badges={
+          <>
+            {m.certification && <Badge>{m.certification}</Badge>}
+            {m.file && <Badge>{resolutionLabel(m.file.quality.resolution) || m.file.quality.name}</Badge>}
+            {p?.watched && <Badge tone="good">Watched</Badge>}
+          </>
+        }
+        facts={
+          <>
+            {m.genres.join(", ")}
+            {m.language && <span className="muted"> · {languageName(m.language)}</span>}
+          </>
+        }
+        actions={actions}
+      >
+        <p className="overview">{m.overview}</p>
+      </MediaHero>
+      <TmdbMore kind="movie" id={m.id} />
+    </>
   );
 }

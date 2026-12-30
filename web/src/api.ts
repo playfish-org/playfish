@@ -4,7 +4,7 @@
 //
 // Client for Playfish's own server API, with the types it sends and receives.
 
-import type { AlbumDetail, Artist, ArtistDetail, Episode, Library, Movie, Series, SeriesDetail } from "@libfish/web/api/types";
+import type { AlbumDetail, Artist, ArtistDetail, DiscoverDetail, Episode, Library, Movie, Series, SeriesDetail } from "@libfish/web/api/types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -190,6 +190,8 @@ export const api = {
   series: () => get<Series[]>("/series"),
   artists: () => get<Artist[]>("/artists"),
   movie: (id: number) => get<Movie>(`/movies/${id}`),
+  /** What TMDB says about a film or series (Discover's page for it, through Blofish). */
+  tmdb: (kind: "movie" | "tv", id: number) => get<DiscoverDetail>(`/${kind === "movie" ? "movies" : "series"}/${id}/tmdb`),
   seriesDetail: (id: number) => get<SeriesDetail>(`/series/${id}`),
   episode: (id: number) => get<Episode>(`/episodes/${id}`),
   artist: (id: number) => get<ArtistDetail>(`/artists/${id}`),

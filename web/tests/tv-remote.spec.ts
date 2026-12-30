@@ -64,6 +64,8 @@ export async function serve(
     who?: Partial<typeof user> & { explore?: boolean; downloads?: boolean };
     /** Answers of Blofish's API through Playfish (keys like "GET /discover/trending"). */
     blofishApi?: Record<string, unknown>;
+    /** More answers of Playfish's own API (keys like "GET /movies/1/tmdb"). */
+    api?: Record<string, unknown>;
   } = {},
 ): Promise<Server> {
   const server: Server = {
@@ -98,6 +100,7 @@ export async function serve(
     "GET /playlists": [],
     "GET /settings/gpu": { mode: "auto", device: null, found: [], tested_at: "2026-01-01T00:00:00Z", devices: [], active: null, active_label: "CPU" },
     "GET /admin/transcoder": { max_conversions: 0, preset: "fast", crf: 21, ahead_minutes: 3, previews: true, markers: true },
+    ...opts.api,
   };
   await page.route("https://api.github.com/**", (route) =>
     route.fulfill({ json: (opts.releases ?? []).map((r) => ({ draft: false, prerelease: false, body: "", ...r })), headers: { "access-control-allow-origin": "*" } }),
@@ -1058,6 +1061,61 @@ test("Discover with the remote: Discover's titles, OK opens one, Play on one Pla
   const play = page.getByRole("link", { name: "Play", exact: true });
   await expect(play).toHaveAttribute("href", "/movie/3");
   await expect(page.getByRole("link", { name: "Open in library" })).toHaveAttribute("href", "/blofish/movies/3");
+});
+
+/** What TMDB says about a film (GET /movies/{id}/tmdb): Discover's page for it. */
+const tmdbDetail = (more: Record<string, unknown> = {}) => ({
+  ...discovered(1, "Movie 001", { library_id: 1, available: true }),
+  genres: ["Drama"], runtime: 110, seasons: [], tagline: null, status: "Released", certification: "PG", vote_count: 10, imdb_id: "tt1", original_language: "English",
+  production_countries: [], studios: ["North Studio"], networks: [], budget: null, revenue: null, release_dates: [], first_air_date: null, last_air_date: null,
+  number_of_seasons: null, number_of_episodes: null, keywords: [], watch_providers: [], watch_link: "https://example.com/watch",
+  tmdb_url: "https://www.themoviedb.org/movie/501", library: null,
+  crew: [{ job: "Director", names: ["Ada Lane"] }, { job: "Screenplay", names: ["Ben Ford", "Cy Moor"] }],
+  cast: [{ name: "Dee Park", character: "Herself", profile_url: null }],
+  recommendations: [discovered(2, "In The Library", { library_id: 4, available: true }), discovered(3, "Not Here Yet")],
+  similar: [discovered(4, "Also Similar")],
+  ...more,
+});
+
+test("a film's page: TMDB's crew, facts and cast; recommendations open Playfish's page, or Discover's for those who have it", async ({ page }) => {
+  await serve(page, { blofish: true, api: { "GET /movies/1/tmdb": tmdbDetail() } });
+  await page.goto("/movie/1");
+  await page.locator(".pf-detail-tv .btn-primary").waitFor();
+  await expect(page.locator(".pf-tmdb .dd-crew")).toContainText("Screenplay");
+  await expect(page.locator(".pf-tmdb .dd-facts")).toContainText("North Studio");
+  await expect(page.locator(".pf-tmdb .cast-card")).toContainText("Dee Park");
+  // On a TV, nothing that leaves Playfish.
+  await expect(page.locator(".pf-tmdb .dd-links")).toBeHidden();
+  const rec = page.locator(".shelf", { has: page.getByRole("heading", { name: "Recommendations" }) }).locator(".media-card");
+  await expect(rec).toHaveCount(2);
+  await expect(rec.nth(0)).toHaveAttribute("href", "/movie/4");
+  await expect(rec.nth(1)).toHaveAttribute("href", "/blofish/discover/movie/503");
+  // The remote: Down from Play reaches the recommendations, then the similar titles.
+  await expect.poll(async () => (await focused(page)).name).toMatch(/Play/);
+  const down = await walk(page, "ArrowDown");
+  expect(down.findIndex((n) => n.includes("In The Library"))).toBeGreaterThan(0);
+  expect(down[down.length - 1]).toContain("Also Similar");
+});
+
+test("a film's page for someone without Discover: only the suggestions in the library", async ({ page }) => {
+  await serve(page, { blofish: true, who: { role: "user", explore: false, downloads: false }, api: { "GET /movies/1/tmdb": tmdbDetail() } });
+  await page.goto("/movie/1");
+  await expect(page.locator(".pf-tmdb .dd-crew")).toContainText("Ada Lane");
+  await expect(page.locator(".pf-tmdb .media-card")).toHaveCount(1);
+  await expect(page.locator(".pf-tmdb .media-card")).toHaveAttribute("href", "/movie/4");
+  await expect(page.getByRole("heading", { name: "Similar titles" })).toHaveCount(0);
+});
+
+test("a series' page: TMDB's crew, facts, cast and suggestions below its episodes; the remote gets there", async ({ page }) => {
+  await serve(page, { blofish: true, api: { "GET /series/3/tmdb": tmdbDetail({ media_type: "tv", title: "Series 3", crew: [{ job: "Creator", names: ["Eve Hart"] }] }) } });
+  await page.goto("/series/3");
+  await page.locator(".pf-tv-seasons .media-card").first().waitFor();
+  await expect(page.locator(".pf-tmdb .dd-crew")).toContainText("Eve Hart");
+  await expect(page.locator(".pf-tmdb .cast-card")).toContainText("Dee Park");
+  // Down from the episodes reaches the recommendations.
+  await page.locator(".pf-tv-seasons .media-card").first().focus();
+  const down = await walk(page, "ArrowDown");
+  expect(down.some((n) => n.includes("In The Library"))).toBe(true);
 });
 
 test("Requests: each request's progress while it downloads, Play once it's ready", async ({ page }) => {
