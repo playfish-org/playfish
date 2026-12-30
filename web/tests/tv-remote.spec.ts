@@ -1192,3 +1192,50 @@ test("a library for Blofish's admins: its buttons above the titles, Manage in Bl
   await page.getByRole("link", { name: /Play/ }).first().waitFor();
   await expect(page.getByRole("link", { name: "Manage in Blofish" })).toHaveCount(0);
 });
+
+test("Services: each of Blofish's helpers with how it's doing, and its controls", async ({ page }) => {
+  const posted: string[] = [];
+  await serve(page, {
+    blofish: true,
+    blofishApi: {
+      "GET /me": blofishMe,
+      "GET /system/status": { version: "0.3.0", torrent: { ok: true, message: "" }, plex: null, tmdb: { ok: true, message: "" }, tasks: [], hunter: { searches_last_hour: 0, last_run: null } },
+      "GET /settings": {},
+      "GET /system/image-cache": { files: 0, bytes: 0 },
+      "GET /services": {
+        version: "0.3.0",
+        started_at: "2026-12-30T01:00:00Z",
+        torrent: {
+          result: { ok: true, message: "blofish-torrent 0.3.0 — 4 torrents" },
+          stats: { torrents: 4, downloading: 1, seeding: 2, download_rate: 3_200_000, upload_rate: 100_000, downloaded_total: 0, uploaded_total: 0 },
+          paused: 1,
+          download_folder: "/data/torrents",
+          free_space: 2_000_000_000_000,
+        },
+        shares: { available: true, error: null, shares: [{ name: "media", mounted: true, source: "nas:/media", error: null, total_bytes: 8e12, free_bytes: 2e12 }, { name: "backup", mounted: false, source: "nas:/backup", error: "no route to host", total_bytes: null, free_bytes: null }] },
+        flaresolverr: { ok: false, message: "didn't answer within 8 seconds" },
+        plex: { ok: true, message: "Connected to Plex 1.41" },
+        tmdb: { ok: true, message: "OK" },
+      },
+    },
+  });
+  await page.route((url) => url.pathname.startsWith("/api/blofish/services/") || url.pathname === "/api/blofish/storage/check", async (route) => {
+    posted.push(new URL(route.request().url()).pathname.replace("/api/blofish", ""));
+    if (route.request().url().endsWith("/storage/check")) return route.fulfill({ json: { available: true, error: null, shares_dir: "/shares", shares: [] } });
+    return route.fulfill({ json: { count: 1 } });
+  });
+  await page.goto("/blofish/system");
+  const card = (name: string) => page.getByRole("region", { name });
+  await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
+  await expect(card("Torrent client")).toContainText("4 torrents: 1 downloading, 2 seeding, 1 paused");
+  await expect(card("Torrent client")).toContainText("free in /data/torrents");
+  await expect(card("Network shares")).toContainText("Not all mounted");
+  await expect(card("Network shares")).toContainText("backup · not mounted: no route to host");
+  await expect(card("FlareSolverr")).toContainText("didn't answer within 8 seconds");
+  // The controls.
+  await card("Torrent client").getByRole("button", { name: "Pause all" }).click();
+  await card("Torrent client").getByRole("button", { name: "Resume all" }).click();
+  await card("Network shares").getByRole("button", { name: "Check and remount" }).click();
+  await card("Plex").getByRole("button", { name: "Refresh libraries" }).click();
+  await expect.poll(() => posted).toEqual(["/services/torrents/pause-all", "/services/torrents/resume-all", "/storage/check", "/services/plex/refresh"]);
+});
