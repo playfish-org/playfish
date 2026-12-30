@@ -1239,3 +1239,56 @@ test("Services: each of Blofish's helpers with how it's doing, and its controls"
   await card("Plex").getByRole("button", { name: "Refresh libraries" }).click();
   await expect.poll(() => posted).toEqual(["/services/torrents/pause-all", "/services/torrents/resume-all", "/storage/check", "/services/plex/refresh"]);
 });
+
+// ---------------------------------------------------------------- the player
+
+/** Playing Movie 1 converted (each POST /playback makes a stream there): the starts asked for. */
+async function converted(page: Page, playlist: (route: import("@playwright/test").Route) => Promise<void> | void) {
+  const starts: number[] = [];
+  await page.route((url) => url.pathname === "/api/playback/movie/1", (route) => {
+    const start = Number(route.request().postDataJSON().start ?? 0);
+    starts.push(start);
+    const session = `s${starts.length}`;
+    return route.fulfill({
+      json: { mode: "hls", url: `/api/hls/${session}/index.m3u8`, session, start, duration: 6000, summary: "Converting video MPEG-4 → H.264", video: "convert", audio: "convert" },
+    });
+  });
+  await page.route((url) => url.pathname.startsWith("/api/hls/"), (route) => (route.request().method() === "DELETE" ? route.fulfill({ status: 204 }) : playlist(route)));
+  return starts;
+}
+
+test("holding → past what's converted asks for one new stream where the presses stop, not one a press", async ({ page }) => {
+  await serve(page, { layout: "on" });
+  // (The stream never comes: nothing is converted yet, so every jump is past it.)
+  const starts = await converted(page, () => new Promise(() => {}));
+  await page.goto("/play/movie/1");
+  await page.locator(".pf-video").waitFor();
+  // (The development build starts the player twice: count what comes after.)
+  await page.waitForTimeout(500);
+  const before = starts.length;
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(100);
+  }
+  await page.waitForTimeout(1500);
+  expect(starts.slice(before)).toEqual([starts[0] + 100]);
+});
+
+test("a stream that's gone (stopped while the TV slept) starts again where it was, once; then it says so", async ({ page }) => {
+  test.setTimeout(60_000);
+  await serve(page, { layout: "on" });
+  // (Gone after a second: the start has settled by then.)
+  const starts = await converted(page, async (route) => {
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.fulfill({ status: 404, body: "gone" });
+  });
+  await page.goto("/play/movie/1");
+  await page.locator(".pf-video").waitFor();
+  // (The development build starts the player twice: count what comes after.)
+  await page.waitForTimeout(500);
+  const before = starts.length;
+  await expect.poll(() => starts.length, { timeout: 30_000 }).toBe(before + 1);
+  expect(starts[before]).toBe(starts[0]);
+  await expect(page.getByText(/Playback failed \(manifestLoadError\)/)).toBeVisible({ timeout: 30_000 });
+  expect(starts).toHaveLength(before + 1);
+});

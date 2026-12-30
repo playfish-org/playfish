@@ -414,12 +414,14 @@ pub fn plan(p: &Probe, path: &Path, caps: &Caps, choice: &Choice) -> Plan {
         Some(_) if video_copy && burn.is_none() && !capped => Video::Copy,
         Some(_) => Video::Convert,
     };
+    let direct = container_ok && video_ok && audio_ok && first_audio && burn.is_none() && text_sub.is_none() && !capped;
     let audio_mode = match audio {
         None => Audio::None,
-        Some(_) if audio_ok => Audio::Copy,
+        // (MP3 plays in a file, but not in HLS's fMP4 segments on every browser: Android TVs' web
+        // view turns it down, bufferAddCodecError.)
+        Some(a) if audio_ok && (direct || a.codec != "mp3") => Audio::Copy,
         Some(_) => Audio::Convert,
     };
-    let direct = container_ok && video_ok && audio_ok && first_audio && burn.is_none() && text_sub.is_none() && !capped;
     let summary = if direct {
         "Playing the file as it is".to_string()
     } else {
@@ -947,6 +949,27 @@ mod tests {
         // The same streams in MKV: repackaged, nothing converted.
         let mkv = plan(&p, Path::new("/m/x.mkv"), &chrome(), &Choice::default());
         assert_eq!((mkv.direct, mkv.video, mkv.audio), (false, Video::Copy, Audio::Copy));
+    }
+
+    #[test]
+    fn mp3_plays_in_a_file_but_is_converted_in_a_stream() {
+        let probe = |video: &str| {
+            parse_probe(
+                format!(
+                    r#"{{"format":{{"format_name":"avi","duration":"60"}},"streams":[
+                    {{"index":0,"codec_type":"video","codec_name":"{video}","pix_fmt":"yuv420p","width":856,"height":480}},
+                    {{"index":1,"codec_type":"audio","codec_name":"mp3","channels":2}}]}}"#
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        // An MP4 with H.264 and MP3: the file as it is.
+        assert!(plan(&probe("h264"), Path::new("/m/x.mp4"), &chrome(), &Choice::default()).direct);
+        // Xvid and MP3 (Android TVs turn down MP3 in HLS's segments): both converted.
+        let xvid = plan(&probe("mpeg4"), Path::new("/m/x.avi"), &chrome(), &Choice::default());
+        assert_eq!((xvid.direct, xvid.video, xvid.audio), (false, Video::Convert, Audio::Convert));
+        assert_eq!(xvid.summary, "Converting video MPEG-4 → H.264, sound MP3 stereo → AAC stereo");
     }
 
     #[test]

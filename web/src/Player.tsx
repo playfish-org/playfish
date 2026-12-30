@@ -17,6 +17,10 @@ import { activeCues, parseVtt, type Cue } from "./vtt";
 
 /** How often the position is saved while playing. */
 const SAVE_EVERY_MS = 10_000;
+/** A jump past what's converted waits this long for more presses before converting from there. */
+const SEEK_SETTLE_MS = 700;
+/** A lost stream (a network error hls.js gave up on) is started again at most this often. */
+const REOPEN_EVERY_MS = 30_000;
 /** Saved positions this close to the start or end aren't resumed from. */
 const RESUME_MIN = 30;
 
@@ -227,6 +231,12 @@ function Video({
   const metaRef = useRef(meta);
   const idleTimer = useRef<number | undefined>(undefined);
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  // A jump past what's converted, waiting for the remote's presses to stop (one new conversion,
+  // not one a press), and when.
+  const pendingSeek = useRef<number | null>(null);
+  const seekTimer = useRef<number | undefined>(undefined);
+  // When a lost stream was last started again (once in a while, not in a loop).
+  const lastReopen = useRef(0);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [current, setCurrent] = useState<PlaybackInfo | null>(null);
@@ -365,7 +375,16 @@ function Video({
         const policy = { default: { ...patient, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 1000, maxRetryDelayMs: 4000 }, errorRetry: { maxNumRetry: 3, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } };
         const hls = new Hls({ startPosition: 0, maxBufferLength: 60, backBufferLength: 90, fragLoadPolicy: policy, playlistLoadPolicy: policy, manifestLoadPolicy: policy });
         hls.on(Hls.Events.ERROR, (_e, d) => {
-          if (d.fatal) setError(`Playback failed (${d.details}).`);
+          if (!d.fatal) return;
+          // The conversion is gone (stopped while the TV slept, say): start it again where it was,
+          // once in a while.
+          if (d.type === Hls.ErrorTypes.NETWORK_ERROR && Date.now() - lastReopen.current > REOPEN_EVERY_MS) {
+            lastReopen.current = Date.now();
+            setWaiting(true);
+            void open(lastPos.current);
+            return;
+          }
+          setError(`Playback failed (${d.details}).`);
         });
         hls.loadSource(current.url);
         hls.attachMedia(v);
@@ -377,7 +396,8 @@ function Video({
       cancelled = true;
       destroy();
     };
-  }, [current]);
+    // (open is the same for the title: the component is keyed by it.)
+  }, [current, open]);
 
   const toggle = () => {
     const v = ref.current;
@@ -472,19 +492,29 @@ function Video({
     const t = Math.max(0, Math.min(to, (i.duration || to + 1) - 1));
     setTime(t);
     setEnded(false);
+    window.clearTimeout(seekTimer.current);
+    pendingSeek.current = null;
     if (i.mode === "direct") {
       v.currentTime = t;
       return;
     }
-    // Within what's been converted: just go there. Past it (or before the start): convert from there.
+    // Within what's been converted: just go there. Past it (or before the start): convert from
+    // there, once the presses stop (holding → would otherwise start a conversion a press).
     const rel = t - i.start;
     const end = v.seekable.length ? v.seekable.end(v.seekable.length - 1) : 0;
     if (rel >= 0 && rel <= end) v.currentTime = rel;
     else {
       setWaiting(true);
-      void open(t);
+      pendingSeek.current = t;
+      seekTimer.current = window.setTimeout(() => {
+        pendingSeek.current = null;
+        void open(t);
+      }, SEEK_SETTLE_MS);
     }
   };
+
+  /** Where the film is, or is about to be (a jump waiting for the presses to stop). */
+  const here = (v: HTMLVideoElement) => pendingSeek.current ?? filmTime(v);
 
   const fullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -508,10 +538,10 @@ function Video({
       if (e.key === " " || e.key === "k" || e.key === "Enter" || e.key === "MediaPlayPause") toggle();
       else if (e.key === "MediaPlay") void v.play();
       else if (e.key === "MediaPause") v.pause();
-      else if (e.key === "ArrowRight") seek(filmTime(v) + 10);
-      else if (e.key === "ArrowLeft") seek(filmTime(v) - 10);
-      else if (e.key === "MediaFastForward") seek(filmTime(v) + 30);
-      else if (e.key === "MediaRewind") seek(filmTime(v) - 30);
+      else if (e.key === "ArrowRight") seek(here(v) + 10);
+      else if (e.key === "ArrowLeft") seek(here(v) - 10);
+      else if (e.key === "MediaFastForward") seek(here(v) + 30);
+      else if (e.key === "MediaRewind") seek(here(v) - 30);
       else if (e.key === "MediaTrackNext" && next) navigate(nextLink(next), { replace: true });
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") document.querySelector<HTMLElement>(".pf-controls button")?.focus();
       else if (e.key === "f") fullscreen();
@@ -527,6 +557,7 @@ function Video({
     return () => {
       document.removeEventListener("keydown", on);
       window.clearTimeout(idleTimer.current);
+      window.clearTimeout(seekTimer.current);
     };
   }, []);
 
@@ -583,7 +614,8 @@ function Video({
               e.currentTarget.playbackRate = speed;
             }}
             onTimeUpdate={(e) => {
-              setTime(filmTime(e.currentTarget));
+              // (Not while a jump waits: the bar shows where it's going.)
+              if (pendingSeek.current === null) setTime(filmTime(e.currentTarget));
               // (Not before it has started: a new stream reads 0 until its first frame.)
               if (e.currentTarget.currentTime > 0 && directSeek.current === 0) lastPos.current = filmTime(e.currentTarget);
               // Playing again after a stall doesn't always say so: moving is enough.
