@@ -29,8 +29,8 @@ Its library comes from one of two places, chosen at setup:
   they go by their names, with a frame from the video as their picture. Music goes by its tags
   and folders. Libraries, their folders and scans are under Admin → Libraries.
 - **Blofish**, read with an API key. Blofish finds, downloads and sorts the library; Playfish
-  plays it. With a service key, Playfish also has **Explore** (Blofish's Discover: find titles and
-  request them) and **Downloads** (requests on their way, then Play), switched on per person under
+  plays it. With a service key, Playfish also has **Discover** (Blofish's: find titles and
+  request them) and **Requests** (requests on their way, then Play), switched on per person under
   Users, leaving out what each person's limits don't allow.
 
 Either way, Playfish keeps its own data: accounts, who watched what, profiles and settings.

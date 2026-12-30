@@ -56,8 +56,8 @@ export function UsersPage() {
                 <th>User</th>
                 <th>Libraries</th>
                 <th>Age limit</th>
-                {blofish && <th title="Blofish's Discover: find titles and request them">Explore</th>}
-                {blofish && <th title="Their requests on their way, with each download's progress">Downloads</th>}
+                {blofish && <th title="Find titles and request them">Discover</th>}
+                {blofish && <th title="Their requests on their way, with each download's progress">Requests</th>}
                 <th className="hide-sm">Quality</th>
                 <th className="hide-sm">Last seen</th>
                 <th className="col-actions" aria-label="Actions" />
@@ -89,7 +89,7 @@ export function UsersPage() {
                               checked={p[what]}
                               disabled={switching === `${p.user_id}-${what}`}
                               onChange={(on) => void toggle(p, what, on)}
-                              title={`${what === "explore" ? "Explore" : "Downloads"} for ${p.username}`}
+                              title={`${what === "explore" ? "Discover" : "Requests"} for ${p.username}`}
                             />
                           )}
                         </td>
@@ -117,7 +117,7 @@ export function UsersPage() {
         <p className="muted small">
           Admins can watch everything, and manage Playfish. Until you set limits, a user can watch everything too (except libraries kept to some people, in Libraries).
           {blofish &&
-            " Explore lets someone find titles and request them from Blofish; Downloads shows their requests on their way. Both leave out what their limits don't allow, and their other profiles get what the account has."}
+            " Discover lets someone find titles and request them from Blofish; Requests shows their requests on their way, with each download's progress. Both leave out what their limits don't allow, and their other profiles get what the account has."}
         </p>
       </section>
       {editing && <AccessDialog person={editing} onClose={() => setEditing(null)} />}

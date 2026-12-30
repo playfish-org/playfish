@@ -96,7 +96,7 @@ function Downloads({ user }: { user: User }) {
   const admin = user.role === "admin";
   return (
     <div className="page">
-      <PageHeader title="Downloads" subtitle={admin ? "Everyone's requests, on their way" : "What you asked for, on its way"} />
+      <PageHeader title="Requests" subtitle={admin ? "Everyone's requests, on their way" : "What you asked for, on its way"} />
       {q.isPending ? (
         <Loading />
       ) : q.isError ? (
@@ -104,11 +104,11 @@ function Downloads({ user }: { user: User }) {
       ) : q.data.length === 0 ? (
         <EmptyState
           title="Nothing on its way"
-          hint={user.explore ? "Find something in Explore and request it: it shows here while it downloads." : "Requests show here while they download."}
+          hint={user.explore ? "Find something in Discover and request it: it shows here while it downloads." : "Requests show here while they download."}
           action={
             user.explore ? (
               <Link className="btn btn-primary" to={EXPLORE_PATH}>
-                Explore
+                Discover
               </Link>
             ) : undefined
           }

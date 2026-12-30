@@ -59,7 +59,7 @@ export async function serve(
     build?: string;
     /** The Android TV app's releases on GitHub (none: nothing is asked of GitHub itself). */
     releases?: { tag_name: string; draft?: boolean; prerelease?: boolean; body?: string; assets: { name: string }[] }[];
-    /** The library is Blofish's (Explore and Downloads come with it). */
+    /** The library is Blofish's (Discover and Requests come with it). */
     blofish?: boolean;
     /** Who's signed in, if not the admin "tester". */
     who?: Partial<typeof user> & { explore?: boolean; downloads?: boolean };
@@ -1003,7 +1003,7 @@ const request = (id: number, title: string, status: string, more: Record<string,
   movie_id: null, series_id: null, artist_id: null, downloads: [], ...more,
 });
 
-test("Explore and Downloads: in the menu with a Blofish, as each person's switches say", async ({ page }) => {
+test("Discover and Requests: in the menu with a Blofish, as each person's switches say", async ({ page }) => {
   // (On a TV the menu is a strip of icons until it opens: its entries by their links.)
   const menu = async () => {
     await page.locator(".sidebar a[href='/watchlist']").waitFor({ state: "attached" });
@@ -1012,28 +1012,28 @@ test("Explore and Downloads: in the menu with a Blofish, as each person's switch
   // An admin: both, always.
   await serve(page, { blofish: true });
   await page.goto("/");
-  expect(await menu()).toEqual(expect.arrayContaining(["Explore", "Downloads"]));
+  expect(await menu()).toEqual(expect.arrayContaining(["Discover", "Requests"]));
 
   // Playfish's own library: neither.
   await page.unrouteAll();
   await serve(page, {});
   await page.goto("/");
-  expect(await menu()).not.toContain("Explore");
-  expect(await menu()).not.toContain("Downloads");
+  expect(await menu()).not.toContain("Discover");
+  expect(await menu()).not.toContain("Requests");
 
-  // A user with only Downloads on: Downloads, and Explore's pages aren't there.
+  // A user with only Requests on: Requests, and Discover's pages aren't there.
   await page.unrouteAll();
   const anna = { user_id: 2, username: "anna", role: "user" as const, account_id: 2, account_name: "anna", account_role: "user" as const, explore: false, downloads: true };
   await serve(page, { blofish: true, who: anna, blofishApi: { "GET /me": { ...blofishMe, id: 8, username: "anna", role: "user" }, "GET /requests/downloads": [] } });
   await page.goto("/");
-  expect(await menu()).toContain("Downloads");
-  expect(await menu()).not.toContain("Explore");
-  // (Explore's address takes them to their Downloads.)
+  expect(await menu()).toContain("Requests");
+  expect(await menu()).not.toContain("Discover");
+  // (Discover's address takes them to their Requests.)
   await page.goto("/blofish/discover");
   await expect(page).toHaveURL(/\/blofish\/downloads$/);
 });
 
-test("Explore with the remote: Discover's titles, OK opens one, Play on one Playfish has", async ({ page }) => {
+test("Discover with the remote: Discover's titles, OK opens one, Play on one Playfish has", async ({ page }) => {
   await serve(page, {
     blofish: true,
     blofishApi: {
@@ -1065,7 +1065,7 @@ test("Explore with the remote: Discover's titles, OK opens one, Play on one Play
   await expect(page.getByText("Open in library")).toHaveCount(0);
 });
 
-test("Downloads: each request's progress while it downloads, Play once it's ready", async ({ page }) => {
+test("Requests: each request's progress while it downloads, Play once it's ready", async ({ page }) => {
   await serve(page, {
     blofish: true,
     blofishApi: {

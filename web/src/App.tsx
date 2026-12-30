@@ -137,15 +137,15 @@ function Layout({ user, blofish }: { user: User; blofish: boolean }) {
               <span>Home</span>
             </NavLink>
             {blofish && user.explore && (
-              <NavLink to={EXPLORE_PATH} className={() => (location.pathname.startsWith("/blofish/discover") || location.pathname === "/blofish/requests" ? "nav-link active" : "nav-link")}>
+              <NavLink to={EXPLORE_PATH} className={() => (location.pathname.startsWith("/blofish/discover") ? "nav-link active" : "nav-link")}>
                 {Icons.search}
-                <span>Explore</span>
+                <span>Discover</span>
               </NavLink>
             )}
             {blofish && user.downloads && (
               <NavLink to={DOWNLOADS_PATH} className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
                 {Icons.download}
-                <span>Downloads</span>
+                <span>Requests</span>
               </NavLink>
             )}
           </div>
