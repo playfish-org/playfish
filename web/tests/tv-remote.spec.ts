@@ -15,7 +15,7 @@ const VERSION = /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(new URL("../../Car
  *
  * The remote moves the focus by where things are on the screen (tv.ts), so a change to the layout
  * can quietly make something unreachable. These walk the pages with the keys and check that every
- * control can still be reached, in both layouts.
+ * control can still be reached.
  */
 
 // ---------------------------------------------------------------- a Playfish server, in fixtures
@@ -48,7 +48,6 @@ interface Server {
 export async function serve(
   page: Page,
   opts: {
-    layout?: "on" | "off";
     watching?: boolean;
     backdrops?: (id: number) => string | null;
     movies?: number;
@@ -71,7 +70,6 @@ export async function serve(
     prefs: { audio_language: null, subtitle_language: null, subtitle_mode: "forced", subtitle_size: "medium", quality: "original", autoplay_next: true, home: null },
     saved: [],
   };
-  if (opts.layout) await page.addInitScript((v) => localStorage.setItem("playfish.tv", v), opts.layout);
   // The Android TV app's bridge (Preferences then offers "Change Playfish's address…").
   await page.addInitScript(() => Object.assign(window, { PlayfishTV: { changeServer() {}, keepAwake() {}, watchNext(items: string) { (window as unknown as { watchNextGot: unknown }).watchNextGot = JSON.parse(items); }, appVersion: () => "0.3.0", installUpdate() { (window as unknown as { installed: number }).installed = ((window as unknown as { installed?: number }).installed ?? 0) + 1; }, checkForUpdate() { (window as unknown as { checked: number }).checked = ((window as unknown as { checked?: number }).checked ?? 0) + 1; } } }));
   const answers: Record<string, unknown> = {
@@ -182,50 +180,48 @@ async function startOnPage(page: Page) {
 
 // ---------------------------------------------------------------- the tests
 
-for (const layout of ["on", "off"] as const) {
-  test.describe(`TV layout ${layout}`, () => {
-    test("Preferences: Down and Up reach every switch, and never leave the page", async ({ page }) => {
-      await serve(page, { layout });
-      await page.goto("/preferences");
-      await page.getByText("TV layout").waitFor();
-      await startOnPage(page);
-      const switches = await controls(page, 'input[type="checkbox"]');
-      expect(switches.length).toBe(3);
+test.describe("Settings pages", () => {
+  test("Preferences: Down and Up reach every switch, and never leave the page", async ({ page }) => {
+    await serve(page);
+    await page.goto("/preferences");
+    await page.getByText("This device").waitFor();
+    await startOnPage(page);
+    const switches = await controls(page, 'input[type="checkbox"]');
+    expect(switches.length).toBe(2);
 
-      // The end of the page, one press at a time: the switches, then the app's buttons (side by
-      // side: Down lands on one, Left or Right reaches the other).
-      const down = await walk(page, "ArrowDown");
-      expect(down.slice(-5, -2)).toEqual(switches);
-      const buttons = ["button:Change Playfish's address…", "button:About Playfish"];
-      expect(buttons).toContain(down[down.length - 2]);
-      expect(down[down.length - 1]).toBe("button:Change password…");
-      await page.keyboard.press("ArrowUp");
-      const onRow = (await focused(page)).name;
-      expect(buttons).toContain(onRow);
-      await page.keyboard.press(onRow === buttons[0] ? "ArrowRight" : "ArrowLeft");
-      expect(buttons.filter((b) => b !== onRow)).toContain((await focused(page)).name);
-      // And back up the same way.
-      const up = await walk(page, "ArrowUp");
-      expect(up.slice(1, 4)).toEqual([switches[2], switches[1], switches[0]]);
-      expect((await focused(page)).inMenu, "Up stops at the top of the page, not in the menu").toBe(false);
-    });
-
-    test("Settings: Down reaches both switches and every GPU choice", async ({ page }) => {
-      await serve(page, { layout });
-      await page.goto("/settings");
-      await page.getByText("CPU only").waitFor();
-      await page.getByText("Make preview thumbnails").waitFor();
-      await startOnPage(page);
-      await walk(page, "ArrowUp");
-      const wanted = [...(await controls(page, 'input[type="checkbox"]')), ...(await controls(page, 'input[type="radio"]'))];
-      expect(wanted.length).toBe(6);
-      const down = await walk(page, "ArrowDown");
-      for (const w of wanted) expect(down, `Down reaches ${w}`).toContain(w);
-      // Moving through the choices doesn't choose one (only OK does).
-      expect(await page.locator('input[type="radio"]:checked').evaluate((el) => el.closest("label")?.textContent)).toContain("Automatic");
-    });
+    // The end of the page, one press at a time: the switches, then the app's buttons (side by
+    // side: Down lands on one, Left or Right reaches the other).
+    const down = await walk(page, "ArrowDown");
+    expect(down.slice(-4, -2)).toEqual(switches);
+    const buttons = ["button:Change Playfish's address…", "button:About Playfish"];
+    expect(buttons).toContain(down[down.length - 2]);
+    expect(down[down.length - 1]).toBe("button:Change password…");
+    await page.keyboard.press("ArrowUp");
+    const onRow = (await focused(page)).name;
+    expect(buttons).toContain(onRow);
+    await page.keyboard.press(onRow === buttons[0] ? "ArrowRight" : "ArrowLeft");
+    expect(buttons.filter((b) => b !== onRow)).toContain((await focused(page)).name);
+    // And back up the same way.
+    const up = await walk(page, "ArrowUp");
+    expect(up.slice(1, 3)).toEqual([switches[1], switches[0]]);
+    expect((await focused(page)).inMenu, "Up stops at the top of the page, not in the menu").toBe(false);
   });
-}
+
+  test("Settings: Down reaches both switches and every GPU choice", async ({ page }) => {
+    await serve(page);
+    await page.goto("/settings");
+    await page.getByText("CPU only").waitFor();
+    await page.getByText("Make preview thumbnails").waitFor();
+    await startOnPage(page);
+    await walk(page, "ArrowUp");
+    const wanted = [...(await controls(page, 'input[type="checkbox"]')), ...(await controls(page, 'input[type="radio"]'))];
+    expect(wanted.length).toBe(6);
+    const down = await walk(page, "ArrowDown");
+    for (const w of wanted) expect(down, `Down reaches ${w}`).toContain(w);
+    // Moving through the choices doesn't choose one (only OK does).
+    expect(await page.locator('input[type="radio"]:checked').evaluate((el) => el.closest("label")?.textContent)).toContain("Automatic");
+  });
+});
 
 test("OK on a switch flips it", async ({ page }) => {
   const server = await serve(page);
@@ -297,7 +293,7 @@ test("a library kept off Home: none of its titles on Home, all of them in its ow
 });
 
 test("Admin → Libraries: keeping a library to the people chosen, and off Home", async ({ page }) => {
-  await serve(page, { layout: "off" });
+  await serve(page);
   const person = (user_id: number, username: string, role: string) => ({
     user_id, username, role, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-01T00:00:00Z",
     access: { libraries: null, max_level: 4, allow_unrated: false, max_quality: "original" }, blocked: [],
@@ -339,7 +335,7 @@ async function typeIn(box: Locator, text: string) {
 }
 
 test("Admin → Users: adding an account, and editing one", async ({ page }) => {
-  await serve(page, { layout: "off" });
+  await serve(page);
   const person = (user_id: number, username: string, role: string, has_password = true) => ({
     user_id, username, role, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-01T00:00:00Z", has_password,
     access: { libraries: null, max_level: 4, allow_unrated: false, max_quality: "original" }, blocked: [],
@@ -379,7 +375,7 @@ test("Admin → Users: adding an account, and editing one", async ({ page }) => 
 });
 
 test("first setup makes Playfish's own admin account", async ({ page }) => {
-  await serve(page, { layout: "off" });
+  await serve(page);
   await page.route("**/api/status", (route) =>
     route.fulfill({ json: { configured: false, source: null, has_accounts: false, tmdb_key_given: false, user: null, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false } }),
   );
@@ -403,7 +399,7 @@ test("first setup makes Playfish's own admin account", async ({ page }) => {
 });
 
 test("first setup without Blofish: Playfish's own media folders", async ({ page }) => {
-  await serve(page, { layout: "off" });
+  await serve(page);
   await page.route("**/api/status", (route) =>
     route.fulfill({ json: { configured: false, source: null, has_accounts: false, tmdb_key_given: false, user: null, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false } }),
   );
@@ -446,7 +442,7 @@ test("first setup without Blofish: Playfish's own media folders", async ({ page 
 });
 
 test("Admin → Libraries: Playfish's own libraries, their folders and scans", async ({ page }) => {
-  await serve(page, { layout: "off" });
+  await serve(page);
   let libs = [{ id: 1, name: "Movies", kind: "movie", folders: ["/data/movies"] }];
   const sent: [string, string, unknown][] = [];
   await page.route((url) => url.pathname.startsWith("/api/admin/source") || url.pathname.startsWith("/api/admin/media-libraries") || url.pathname === "/api/admin/scan", async (route) => {
@@ -646,7 +642,7 @@ test("Back at Home opens the menu; Back in the menu leaves", async ({ page }) =>
 
 test("Home's banner always shows the focused card's backdrop, or none (never the last card's)", async ({ page }) => {
   // Series 8 is added last (first in the row); 7 has a backdrop, 6 none, 5 one that isn't there.
-  await serve(page, { layout: "on", backdrops: (id) => (id === 6 ? null : id === 5 ? "/api/art/missing5.png" : `/api/art/s${id}.png`) });
+  await serve(page, { backdrops: (id) => (id === 6 ? null : id === 5 ? "/api/art/missing5.png" : `/api/art/s${id}.png`) });
   await page.goto("/");
   await startOnPage(page);
   const shown = () =>
@@ -680,7 +676,7 @@ test("Home's banner always shows the focused card's backdrop, or none (never the
 });
 
 test("a long library: Down goes all the way to its last film, building only the cards near the screen", async ({ page }) => {
-  await serve(page, { layout: "on", movies: 300 });
+  await serve(page, { movies: 300 });
   await page.goto("/library/movies");
   await page.locator(".poster-grid .media-card").first().waitFor();
   await page.locator(".poster-grid .media-card").first().focus();
@@ -715,7 +711,7 @@ test("a long library: Down goes all the way to its last film, building only the 
 });
 
 test("a long library: Back from a film far down it is back on that film's card", async ({ page }) => {
-  await serve(page, { layout: "on", movies: 300 });
+  await serve(page, { movies: 300 });
   await page.goto("/library/movies");
   await page.locator(".poster-grid .media-card").first().waitFor();
   await page.locator(".poster-grid .media-card").first().focus();
@@ -736,7 +732,7 @@ test("a long library: Back from a film far down it is back on that film's card",
 
 test("Home appears at once on the next start, from what it showed last time, while the server answers", async ({ page }) => {
   let slow = 0;
-  await serve(page, { layout: "on", slow: () => slow });
+  await serve(page, { slow: () => slow });
   await page.goto("/");
   await page.locator(".pf-home .media-card").first().waitFor();
   await page.waitForTimeout(3500); // (kept a few seconds after it's fetched)
@@ -747,7 +743,7 @@ test("Home appears at once on the next start, from what it showed last time, whi
 });
 
 test("forgetting (as signing out does) clears what was kept on this device", async ({ page }) => {
-  await serve(page, { layout: "on" });
+  await serve(page);
   await page.goto("/");
   await page.locator(".pf-home .media-card").first().waitFor();
   await page.waitForTimeout(3500);
@@ -762,7 +758,7 @@ test("forgetting (as signing out does) clears what was kept on this device", asy
 });
 
 test("a series' page on a TV: starts on Play, Down to the episodes, OK on a season shows its episodes", async ({ page }) => {
-  await serve(page, { layout: "on" });
+  await serve(page);
   await page.goto("/series/3");
   await page.locator(".pf-detail-tv .btn-primary").waitFor();
   await expect.poll(async () => (await focused(page)).name).toMatch(/Play S01E01/);
@@ -787,7 +783,7 @@ test("a series' page on a TV: starts on Play, Down to the episodes, OK on a seas
 });
 
 test("an episode on a series' page: holding OK opens its menu, a press plays it", async ({ page }) => {
-  await serve(page, { layout: "on" });
+  await serve(page);
   await page.goto("/series/3");
   await page.locator(".pf-tv-seasons .media-card").first().waitFor();
   await page.locator(".pf-tv-seasons .media-card").first().focus();
@@ -803,7 +799,7 @@ test("an episode on a series' page: holding OK opens its menu, a press plays it"
 });
 
 test("Home hands Continue watching to the TV app, for the TV's home screen", async ({ page }) => {
-  await serve(page, { layout: "on", watching: true });
+  await serve(page, { watching: true });
   await page.goto("/");
   await page.locator(".pf-wide").first().waitFor();
   const got = await page.waitForFunction(() => (window as unknown as { watchNextGot?: unknown[] }).watchNextGot).then((h) => h.jsonValue());
@@ -812,7 +808,7 @@ test("Home hands Continue watching to the TV app, for the TV's home screen", asy
 });
 
 test("searching (as voice search opens it): films and series by title, accents or not", async ({ page }) => {
-  await serve(page, { layout: "on" });
+  await serve(page);
   await page.goto("/search?q=movie%20003");
   await expect(page.locator(".poster-grid .media-card")).toHaveCount(1);
   await expect(page.locator(".poster-grid .media-card")).toHaveAttribute("href", "/movie/3");
@@ -823,7 +819,7 @@ test("searching (as voice search opens it): films and series by title, accents o
 });
 
 test("About from Preferences with the remote: the versions, up to date, and Back closes it", async ({ page }) => {
-  await serve(page, { layout: "on" });
+  await serve(page);
   await page.goto("/preferences");
   const open = page.getByRole("button", { name: "About Playfish" });
   await open.focus();
@@ -849,7 +845,6 @@ test("About in the TV app with a newer app on GitHub: UPDATE has the app install
   // (Declined at start-up before: About still offers it.)
   await page.addInitScript(() => localStorage.setItem("fish.update.skipped", JSON.stringify(["tv:0.4.0"])));
   await serve(page, {
-    layout: "on",
     releases: [
       { tag_name: "playfish-tv-0.3.0", assets: [{ name: "playfish-tv-0.3.0.apk" }] },
       { tag_name: "playfish-tv-0.5.0", body: "Not ready.", prerelease: true, assets: [{ name: "playfish-tv-0.5.0.apk" }] },
@@ -872,7 +867,7 @@ test("About in the TV app with a newer app on GitHub: UPDATE has the app install
 test("the profile menu on a TV: OK on your name opens it in front of the menu, not cut off", async ({ page }) => {
   // (A TV whose system asks for light colours: the TV layout stays dark, its text light.)
   await page.emulateMedia({ colorScheme: "light" });
-  await serve(page, { layout: "on" });
+  await serve(page);
   await page.goto("/watchlist");
   const me = page.locator(".sidebar .pf-whoami");
   await me.focus();
@@ -900,7 +895,7 @@ test("the profile menu on a TV: OK on your name opens it in front of the menu, n
 test("About from the profile menu, with a newer Playfish on the server: UPDATE reloads", async ({ page }) => {
   // (Declined at start-up before: About still offers it.)
   await page.addInitScript(() => localStorage.setItem("fish.update.skipped", JSON.stringify(["web:a-newer-build"])));
-  await serve(page, { layout: "off", build: "a-newer-build" });
+  await serve(page, { build: "a-newer-build" });
   await page.goto("/watchlist");
   await page.locator(".pf-whoami").first().click();
   await page.getByRole("button", { name: "About Playfish" }).click();
@@ -913,7 +908,7 @@ test("About from the profile menu, with a newer Playfish on the server: UPDATE r
 });
 
 test("At start-up, a newer TV app asks once; No thanks isn't asked again at start-up, About still offers it", async ({ page }) => {
-  await serve(page, { layout: "on", releases: [{ tag_name: "playfish-tv-0.4.0", body: "A new About screen.", assets: [{ name: "playfish-tv-0.4.0.apk" }] }] });
+  await serve(page, { releases: [{ tag_name: "playfish-tv-0.4.0", body: "A new About screen.", assets: [{ name: "playfish-tv-0.4.0.apk" }] }] });
   await page.goto("/");
   // Home loads as usual; the question comes once the look (in the background) has found it.
   await expect(page.locator(".pf-home-tv")).toBeVisible();
@@ -936,7 +931,7 @@ test("At start-up, a newer TV app asks once; No thanks isn't asked again at star
 });
 
 test("At start-up, a newer TV app: Update has the app install it, and isn't asked again", async ({ page }) => {
-  await serve(page, { layout: "on", releases: [{ tag_name: "playfish-tv-0.4.0", assets: [{ name: "playfish-tv-0.4.0.apk" }] }] });
+  await serve(page, { releases: [{ tag_name: "playfish-tv-0.4.0", assets: [{ name: "playfish-tv-0.4.0.apk" }] }] });
   await page.goto("/preferences");
   const ask = page.getByRole("dialog", { name: "Playfish" });
   await expect(ask.getByRole("button", { name: "Update" })).toBeFocused();
@@ -946,7 +941,7 @@ test("At start-up, a newer TV app: Update has the app install it, and isn't aske
 });
 
 test("At start-up, a newer Playfish on the server asks too; Back declines it", async ({ page }) => {
-  await serve(page, { layout: "off", build: "a-newer-build" });
+  await serve(page, { build: "a-newer-build" });
   await page.goto("/watchlist");
   const ask = page.getByRole("dialog", { name: "Playfish" });
   await expect(ask.getByRole("status")).toContainText("A newer build of Playfish is ready");
@@ -957,7 +952,7 @@ test("At start-up, a newer Playfish on the server asks too; Back declines it", a
 
 test("left on, it finds a deploy: when it's back on the screen, and every ten minutes", async ({ page }) => {
   await page.clock.install();
-  await serve(page, { layout: "on" });
+  await serve(page);
   let looks = 0;
   let build = "test-build";
   await page.route("**/api/about", (route) => (looks++, route.fulfill({ json: { name: "Playfish", version: VERSION, build } })));
@@ -983,7 +978,7 @@ test("left on, it finds a deploy: when it's back on the screen, and every ten mi
 });
 
 test("At start-up with nothing newer: no question", async ({ page }) => {
-  await serve(page, { layout: "on", releases: [{ tag_name: "playfish-tv-0.3.0", assets: [{ name: "playfish-tv-0.3.0.apk" }] }] });
+  await serve(page, { releases: [{ tag_name: "playfish-tv-0.3.0", assets: [{ name: "playfish-tv-0.3.0.apk" }] }] });
   await page.goto("/");
   await expect(page.locator(".pf-home-tv")).toBeVisible();
   await page.waitForTimeout(2500);
@@ -1125,7 +1120,7 @@ test("Blofish's admin pages: in the menu for admins with a Blofish, under their 
 });
 
 test("Admin → Users: a library kept to some people is off for others, and switching it on makes them one", async ({ page }) => {
-  await serve(page, { layout: "off" });
+  await serve(page);
   const person = (user_id: number, username: string, role: string, blocked: number[]) => ({
     user_id, username, role, first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-01T00:00:00Z", has_password: true, explore: false, downloads: false,
     access: { libraries: null, max_level: 4, allow_unrated: false, max_quality: "original" }, blocked,
@@ -1258,7 +1253,7 @@ async function converted(page: Page, playlist: (route: import("@playwright/test"
 }
 
 test("holding → past what's converted asks for one new stream where the presses stop, not one a press", async ({ page }) => {
-  await serve(page, { layout: "on" });
+  await serve(page);
   // (The stream never comes: nothing is converted yet, so every jump is past it.)
   const starts = await converted(page, () => new Promise(() => {}));
   await page.goto("/play/movie/1");
@@ -1276,7 +1271,7 @@ test("holding → past what's converted asks for one new stream where the presse
 
 test("a stream that's gone (stopped while the TV slept) starts again where it was, once; then it says so", async ({ page }) => {
   test.setTimeout(60_000);
-  await serve(page, { layout: "on" });
+  await serve(page);
   // (Gone after a second: the start has settled by then.)
   const starts = await converted(page, async (route) => {
     await new Promise((r) => setTimeout(r, 1000));

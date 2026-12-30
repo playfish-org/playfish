@@ -9,7 +9,7 @@ import { useState } from "react";
 import { Button, ErrorState, Loading, Modal, PageHeader, Toggle } from "@libfish/web/components/ui";
 import { errorMessage } from "@libfish/web/lib/format";
 import { api, QUALITIES, type Prefs, type SubtitleMode } from "./api";
-import { androidTvApp, bridge, setTvMode, tvMode } from "./tv";
+import { androidTvApp, bridge } from "./tv";
 import { openAbout } from "./About";
 import { motionOn, setMotion } from "./motion";
 
@@ -114,7 +114,6 @@ export default function PreferencesPage() {
       </section>
       <section className="panel">
         <h3>This device</h3>
-        <Toggle checked={tvMode()} onChange={(on) => setTvMode(on)} label="TV layout: bigger, for watching from across the room" />
         <Toggle checked={motion} onChange={(on) => (setMotion(on), setMotionState(on))} label="Animations: things glide and fade as you move around (turn off if the TV feels slow)" />
         <div className="pf-device-buttons">
           {androidTvApp() && (

@@ -10,7 +10,6 @@ import { motionKey } from "@libfish/web/lib/motion";
 // What only Playfish has: the player's menu and the profile menu, cards with a ⋯ menu (holding OK
 // opens it), the player, a film's or series' TV page (starts on Play), the TV Home (doesn't scroll).
 configureRemote({
-  key: "playfish.tv",
   bridge: "PlayfishTV",
   menus: ".pf-menu",
   popover: { wrap: ".pf-pop", list: ".pf-pop-menu" },
@@ -21,7 +20,7 @@ configureRemote({
 });
 motionKey("playfish.motion");
 
-export { androidTvApp, setTvMode, startTv, tvMode } from "@libfish/web/lib/remote";
+export { androidTvApp, startTv, tvMode } from "@libfish/web/lib/remote";
 
 /** Playfish's Android TV app's bridge (window.PlayfishTV): libfish's, and Playfish's own. */
 export interface Bridge extends TvBridge {
