@@ -42,6 +42,8 @@ export interface User {
   user_id: number; username: string; role: "admin" | "user";
   account_id: number; account_name: string; account_role: "admin" | "user";
   main: boolean; color: string;
+  explore: boolean;     // Explore (Blofish's Discover and requests), with a Blofish
+  downloads: boolean;   // Downloads (their requests on their way), with a Blofish
 }
 export interface Status {
   configured: boolean;
@@ -156,7 +158,7 @@ export interface PlaylistDetail extends Playlist { entries: PlaylistEntry[] }
 export type NewEntry = Omit<PlaylistEntry, "id">;
 
 export interface Access { libraries: number[] | null; max_level: 1 | 2 | 3 | 4; allow_unrated: boolean; max_quality: Quality }
-export interface Person { user_id: number; username: string; role: "admin" | "user"; first_seen: string; last_seen: string; has_password: boolean; access: Access; blocked: number[] }
+export interface Person { user_id: number; username: string; role: "admin" | "user"; first_seen: string; last_seen: string; has_password: boolean; explore: boolean; downloads: boolean; access: Access; blocked: number[] }
 /** A library, with whether its titles are on the Home screen (Playfish's setting). */
 export type PlayfishLibrary = Library & { on_home: boolean };
 /** Who may watch a library (null: everyone; admins always may) and whether it's on Home. */
@@ -239,7 +241,7 @@ export const api = {
   saveProgress: (kind: PlayKind, id: number, b: SaveProgress) => request<{ stopped: string | null }>("PUT", `/progress/${kind}/${id}`, b),
   people: () => get<Person[]>("/admin/users"),
   addUser: (u: { username: string; password: string; role: "admin" | "user" }) => request<Person[]>("POST", "/admin/users", u),
-  editUser: (id: number, u: { username?: string; role?: "admin" | "user"; password?: string }) => request<Person[]>("PUT", `/admin/users/${id}`, u),
+  editUser: (id: number, u: { username?: string; role?: "admin" | "user"; password?: string; explore?: boolean; downloads?: boolean }) => request<Person[]>("PUT", `/admin/users/${id}`, u),
   removeUser: (id: number) => request<Person[]>("DELETE", `/admin/users/${id}`),
   changePassword: (current: string, next: string) => request<void>("PUT", "/account/password", { current, new: next }),
   setAccess: (id: number, a: Access) => request<Access>("PUT", `/admin/users/${id}/access`, a),

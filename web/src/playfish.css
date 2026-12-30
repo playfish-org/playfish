@@ -444,3 +444,17 @@ html.tv .pf-card-wrap > .pf-pop:has(.pf-pop-menu) { z-index: 70; }
 .pf-folders-list button:hover, .pf-folders-list button:focus-visible { background: var(--surface-2, rgba(127, 127, 127, 0.12)); }
 .pf-setup-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .pf-folder-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+
+/* Downloads: each request, its downloads' progress, and Play once it's ready. */
+.pf-downloads { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.pf-download { display: flex; gap: 16px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.pf-download-poster { width: 64px; flex: none; border-radius: var(--radius-sm); }
+.pf-download-body { flex: 1; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.pf-download-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pf-download-title { font-weight: 600; color: var(--text-strong); text-decoration: none; }
+a.pf-download-title:hover { text-decoration: underline; }
+.pf-download-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pf-download-play { margin-left: auto; }
+.pf-download-progress { display: grid; gap: 6px; }
+html.tv .pf-download { padding: 16px; }
+html.tv .pf-download-poster { width: 84px; }

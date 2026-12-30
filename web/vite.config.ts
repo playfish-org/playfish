@@ -31,5 +31,9 @@ export default defineConfig({
   // @libfish/web is linked from the submodule (file:../libfish/web): kept at its node_modules path
   // so its imports of React and the rest find this app's copies.
   resolve: { preserveSymlinks: true },
+  // It's source, not a built package: not pre-bundled, so a module of it is one module whether it's
+  // imported by its package name or by a relative path from another of its files (Blofish's pages
+  // share their API client, whose address the app sets).
+  optimizeDeps: { exclude: ["@libfish/web"] },
   build: { outDir: "../dist", emptyOutDir: true },
 });

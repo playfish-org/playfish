@@ -45,6 +45,9 @@ struct Person {
     /// Has a Playfish password (people from before Playfish had accounts get theirs, their
     /// Blofish one, the next time they sign in).
     has_password: bool,
+    /// Explore and Downloads (with a Blofish). Admins have both on their main profile anyway.
+    explore: bool,
+    downloads: bool,
     #[sqlx(skip)]
     access: Access,
     /// Libraries kept to other people (in the libraries' settings).
@@ -55,7 +58,8 @@ struct Person {
 async fn users(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<Person>>> {
     admin(&u)?;
     let mut people: Vec<Person> = sqlx::query_as(
-        "SELECT user_id, username, role, first_seen, last_seen, password_hash IS NOT NULL AS has_password FROM people ORDER BY username COLLATE NOCASE",
+        "SELECT user_id, username, role, first_seen, last_seen, password_hash IS NOT NULL AS has_password, explore != 0 AS explore, downloads != 0 AS downloads
+         FROM people ORDER BY username COLLATE NOCASE",
     )
     .fetch_all(&s.db)
     .await?;
@@ -105,6 +109,8 @@ struct EditUser {
     username: Option<String>,
     role: Option<String>,
     password: Option<String>,
+    explore: Option<bool>,
+    downloads: Option<bool>,
 }
 
 async fn edit_user(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>, Json(b): Json<EditUser>) -> AppResult<Json<Vec<Person>>> {
@@ -130,6 +136,12 @@ async fn edit_user(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(
             return Err(bad("Playfish needs an admin: make someone else one first"));
         }
         sqlx::query("UPDATE people SET role = ? WHERE user_id = ?").bind(new).bind(id).execute(&s.db).await?;
+    }
+    if let Some(on) = b.explore {
+        sqlx::query("UPDATE people SET explore = ? WHERE user_id = ?").bind(on).bind(id).execute(&s.db).await?;
+    }
+    if let Some(on) = b.downloads {
+        sqlx::query("UPDATE people SET downloads = ? WHERE user_id = ?").bind(on).bind(id).execute(&s.db).await?;
     }
     if let Some(p) = &b.password {
         accounts::set_password(&s.db, id, p).await?;

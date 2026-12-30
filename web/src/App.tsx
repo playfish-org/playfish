@@ -31,6 +31,10 @@ const SettingsPage = lazy(() => import("./SettingsPage"));
 const UsersPage = lazy(() => import("./AdminPages").then((m) => ({ default: m.UsersPage })));
 const LibrariesPage = lazy(() => import("./AdminPages").then((m) => ({ default: m.LibrariesPage })));
 const NowPlayingPage = lazy(() => import("./AdminPages").then((m) => ({ default: m.NowPlayingPage })));
+// Explore and Downloads: Blofish's pages (fetched when first opened).
+const BlofishPages = lazy(() => import("./Explore"));
+const EXPLORE_PATH = "/blofish/discover";
+const DOWNLOADS_PATH = "/blofish/downloads";
 
 export default function App() {
   const status = useQuery({ queryKey: STATUS_KEY, queryFn: api.status, staleTime: Infinity });
@@ -53,11 +57,13 @@ export default function App() {
   if (!s.user) return <Login source={s.source} />;
   if (s.needs_profile) return <ProfilePicker />;
   if (back !== s.user.user_id) return null; // (a moment: the database answers in milliseconds)
+  // Explore and Downloads come with a Blofish.
+  const blofish = s.source === "blofish";
   return (
     <Routes>
       <Route path="/who" element={<ProfilePicker />} />
       <Route path="/play/:kind/:id" element={<Player />} />
-      <Route element={<Layout user={s.user} />}>
+      <Route element={<Layout user={s.user} blofish={blofish} />}>
         <Route index element={<Home />} />
         <Route path="/library/:slug" element={<LibraryPage />} />
         <Route path="/movie/:id" element={<MoviePage />} />
@@ -70,6 +76,7 @@ export default function App() {
         <Route path="/search" element={<SearchPage />} />
         <Route path="/playlists" element={<PlaylistsPage />} />
         <Route path="/playlist/:id" element={<PlaylistPage />} />
+        {blofish && (s.user.explore || s.user.downloads) && <Route path="/blofish/*" element={<BlofishPages user={s.user} />} />}
         {s.user.role === "admin" && <Route path="/settings" element={<SettingsPage />} />}
         {s.user.role === "admin" && <Route path="/admin/users" element={<UsersPage />} />}
         {s.user.role === "admin" && <Route path="/admin/playing" element={<NowPlayingPage />} />}
@@ -92,7 +99,7 @@ const SLIDERS = (
 
 const KIND_ICON: Record<string, ReactNode> = { movie: Icons.movies, tv: Icons.tv, music: Icons.music };
 
-function Layout({ user }: { user: User }) {
+function Layout({ user, blofish }: { user: User; blofish: boolean }) {
   const [open, setOpen] = useState(false);
   const [about, closeAbout] = useAboutOpen();
   const qc = useQueryClient();
@@ -129,6 +136,18 @@ function Layout({ user }: { user: User }) {
               {Icons.discover}
               <span>Home</span>
             </NavLink>
+            {blofish && user.explore && (
+              <NavLink to={EXPLORE_PATH} className={() => (location.pathname.startsWith("/blofish/discover") || location.pathname === "/blofish/requests" ? "nav-link active" : "nav-link")}>
+                {Icons.search}
+                <span>Explore</span>
+              </NavLink>
+            )}
+            {blofish && user.downloads && (
+              <NavLink to={DOWNLOADS_PATH} className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+                {Icons.download}
+                <span>Downloads</span>
+              </NavLink>
+            )}
           </div>
           <div className="nav-section pf-libs">
             <div className="nav-title">Libraries</div>

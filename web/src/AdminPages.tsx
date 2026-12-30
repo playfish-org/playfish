@@ -21,6 +21,19 @@ export function UsersPage() {
   const libs = useQuery({ queryKey: ["libraries"], queryFn: api.libraries });
   const [editing, setEditing] = useState<Person | null>(null);
   const [account, setAccount] = useState<Person | "new" | null>(null);
+  // Explore and Downloads come with a Blofish.
+  const status = useQuery({ queryKey: STATUS_KEY, queryFn: api.status, staleTime: Infinity });
+  const blofish = status.data?.source === "blofish";
+  const qc = useQueryClient();
+  const [switching, setSwitching] = useState<string | null>(null);
+  const toggle = async (p: Person, what: "explore" | "downloads", on: boolean) => {
+    setSwitching(`${p.user_id}-${what}`);
+    try {
+      qc.setQueryData(["people"], await api.editUser(p.user_id, { [what]: on }));
+    } finally {
+      setSwitching(null);
+    }
+  };
   if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorState error={q.error} retry={() => void q.refetch()} />;
   const libName = (id: number) => libs.data?.find((l) => l.id === id)?.name ?? `#${id}`;
@@ -43,6 +56,8 @@ export function UsersPage() {
                 <th>User</th>
                 <th>Libraries</th>
                 <th>Age limit</th>
+                {blofish && <th title="Blofish's Discover: find titles and request them">Explore</th>}
+                {blofish && <th title="Their requests on their way, with each download's progress">Downloads</th>}
                 <th className="hide-sm">Quality</th>
                 <th className="hide-sm">Last seen</th>
                 <th className="col-actions" aria-label="Actions" />
@@ -64,6 +79,21 @@ export function UsersPage() {
                     </td>
                     <td>{admin ? <span className="muted">All</span> : <LibrariesCell person={p} all={libs.data ?? []} name={libName} />}</td>
                     <td>{admin ? <span className="muted">None</span> : LEVELS.find(([l]) => l === a.max_level)?.[1]}</td>
+                    {blofish &&
+                      (["explore", "downloads"] as const).map((what) => (
+                        <td key={what}>
+                          {admin ? (
+                            <span className="muted">Always</span>
+                          ) : (
+                            <Toggle
+                              checked={p[what]}
+                              disabled={switching === `${p.user_id}-${what}`}
+                              onChange={(on) => void toggle(p, what, on)}
+                              title={`${what === "explore" ? "Explore" : "Downloads"} for ${p.username}`}
+                            />
+                          )}
+                        </td>
+                      ))}
                     <td className="hide-sm">{qualityLabel(a.max_quality)}</td>
                     <td className="hide-sm">{formatRelative(p.last_seen)}</td>
                     <td className="col-actions">
@@ -86,6 +116,8 @@ export function UsersPage() {
         </div>
         <p className="muted small">
           Admins can watch everything, and manage Playfish. Until you set limits, a user can watch everything too (except libraries kept to some people, in Libraries).
+          {blofish &&
+            " Explore lets someone find titles and request them from Blofish; Downloads shows their requests on their way. Both leave out what their limits don't allow, and their other profiles get what the account has."}
         </p>
       </section>
       {editing && <AccessDialog person={editing} onClose={() => setEditing(null)} />}

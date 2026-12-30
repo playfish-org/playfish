@@ -59,6 +59,12 @@ export async function serve(
     build?: string;
     /** The Android TV app's releases on GitHub (none: nothing is asked of GitHub itself). */
     releases?: { tag_name: string; draft?: boolean; prerelease?: boolean; body?: string; assets: { name: string }[] }[];
+    /** The library is Blofish's (Explore and Downloads come with it). */
+    blofish?: boolean;
+    /** Who's signed in, if not the admin "tester". */
+    who?: Partial<typeof user> & { explore?: boolean; downloads?: boolean };
+    /** Answers of Blofish's API through Playfish (keys like "GET /discover/trending"). */
+    blofishApi?: Record<string, unknown>;
   } = {},
 ): Promise<Server> {
   const server: Server = {
@@ -70,7 +76,16 @@ export async function serve(
   await page.addInitScript(() => Object.assign(window, { PlayfishTV: { changeServer() {}, keepAwake() {}, watchNext(items: string) { (window as unknown as { watchNextGot: unknown }).watchNextGot = JSON.parse(items); }, appVersion: () => "0.3.0", installUpdate() { (window as unknown as { installed: number }).installed = ((window as unknown as { installed?: number }).installed ?? 0) + 1; }, checkForUpdate() { (window as unknown as { checked: number }).checked = ((window as unknown as { checked?: number }).checked ?? 0) + 1; } } }));
   const answers: Record<string, unknown> = {
     "GET /about": { name: "Playfish", version: VERSION, build: opts.build ?? "test-build" },
-    "GET /status": { configured: true, user, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false },
+    "GET /status": {
+      configured: true,
+      source: opts.blofish ? "blofish" : "local",
+      user: { ...user, explore: user.role === "admin", downloads: user.role === "admin", ...opts.who },
+      blofish_url: "http://blofish:7979",
+      library_updated_at: null,
+      library_error: null,
+      needs_profile: false,
+    },
+    ...Object.fromEntries(Object.entries(opts.blofishApi ?? {}).map(([k, v]) => [k.replace(" /", " /blofish/"), v])),
     "GET /libraries": [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv")].map((l) => (opts.offHome ? { ...l, on_home: !opts.offHome.includes(l.id) } : l)),
     "GET /movies": Array.from({ length: opts.movies ?? 8 }, (_, i) => movie(i + 1, `Movie ${String(i + 1).padStart(3, "0")}`)),
     "GET /series": Array.from({ length: 8 }, (_, i) => ({ ...series(i + 1, `Series ${i + 1}`), backdrop_url: opts.backdrops?.(i + 1) ?? null })),
@@ -973,4 +988,112 @@ test("At start-up with nothing newer: no question", async ({ page }) => {
   await expect(page.locator(".pf-home-tv")).toBeVisible();
   await page.waitForTimeout(2500);
   await expect(page.locator(".about")).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------- Explore and Downloads (Blofish's)
+
+const discovered = (id: number, title: string, more: Record<string, unknown> = {}) => ({
+  media_type: "movie", tmdb_id: 500 + id, title, year: 2020 + id, overview: `About ${title}.`, poster_url: null, backdrop_url: null,
+  vote_average: 7, library_id: null, available: false, monitored: false, request: null, ...more,
+});
+const blofishMe = { id: 7, username: "tester", role: "admin", created_at: "2026-01-01T00:00:00Z" };
+const request = (id: number, title: string, status: string, more: Record<string, unknown> = {}) => ({
+  id, user: { id: 7, username: "tester" }, media_type: "movie", tmdb_id: 500 + id, title, year: 2020 + id, poster_url: null, seasons: null, status,
+  created_at: "2026-03-01T00:00:00Z", updated_at: "2026-03-01T00:00:00Z", library_id: null, mbid: null, albums: null,
+  movie_id: null, series_id: null, artist_id: null, downloads: [], ...more,
+});
+
+test("Explore and Downloads: in the menu with a Blofish, as each person's switches say", async ({ page }) => {
+  // (On a TV the menu is a strip of icons until it opens: its entries by their links.)
+  const menu = async () => {
+    await page.locator(".sidebar a[href='/watchlist']").waitFor({ state: "attached" });
+    return page.locator(".sidebar .nav-link").evaluateAll((els) => els.map((e) => e.textContent?.trim() ?? ""));
+  };
+  // An admin: both, always.
+  await serve(page, { blofish: true });
+  await page.goto("/");
+  expect(await menu()).toEqual(expect.arrayContaining(["Explore", "Downloads"]));
+
+  // Playfish's own library: neither.
+  await page.unrouteAll();
+  await serve(page, {});
+  await page.goto("/");
+  expect(await menu()).not.toContain("Explore");
+  expect(await menu()).not.toContain("Downloads");
+
+  // A user with only Downloads on: Downloads, and Explore's pages aren't there.
+  await page.unrouteAll();
+  const anna = { user_id: 2, username: "anna", role: "user" as const, account_id: 2, account_name: "anna", account_role: "user" as const, explore: false, downloads: true };
+  await serve(page, { blofish: true, who: anna, blofishApi: { "GET /me": { ...blofishMe, id: 8, username: "anna", role: "user" }, "GET /requests/downloads": [] } });
+  await page.goto("/");
+  expect(await menu()).toContain("Downloads");
+  expect(await menu()).not.toContain("Explore");
+  // (Explore's address takes them to their Downloads.)
+  await page.goto("/blofish/discover");
+  await expect(page).toHaveURL(/\/blofish\/downloads$/);
+});
+
+test("Explore with the remote: Discover's titles, OK opens one, Play on one Playfish has", async ({ page }) => {
+  await serve(page, {
+    blofish: true,
+    blofishApi: {
+      "GET /me": blofishMe,
+      "GET /discover/trending": { results: [discovered(1, "Arrival Day", { library_id: 3, available: true }), discovered(2, "Blue Harbour"), discovered(3, "Cold Light")], page: 1, total_pages: 1 },
+      "GET /discover/movie/501": {
+        ...discovered(1, "Arrival Day", { library_id: 3, available: true }),
+        genres: ["Drama"], runtime: 110, seasons: [], tagline: null, status: "Released", certification: "PG", vote_count: 10, imdb_id: null, original_language: "English",
+        production_countries: [], studios: [], networks: [], budget: null, revenue: null, release_dates: [], first_air_date: null, last_air_date: null,
+        number_of_seasons: null, number_of_episodes: null, crew: [], cast: [], keywords: [], recommendations: [], similar: [], watch_providers: [], watch_link: null,
+        tmdb_url: "https://www.themoviedb.org/movie/501", library: { id: 1, name: "Movies", current: true },
+      },
+    },
+  });
+  await page.goto("/");
+  await expect(page.locator(".sidebar a[href='/blofish/discover']")).toHaveCount(1);
+  await page.goto("/blofish/discover");
+  await page.locator(".media-card-title", { hasText: "Blue Harbour" }).waitFor();
+  // The remote reaches the titles.
+  await page.locator(".media-card").first().focus();
+  await page.keyboard.press("ArrowRight");
+  expect((await focused(page)).name).toContain("Blue Harbour");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/blofish\/discover\/movie\/501$/);
+  // In Playfish's library: Play opens Playfish's own page for it (not Blofish's library pages).
+  const play = page.getByRole("link", { name: "Play", exact: true });
+  await expect(play).toHaveAttribute("href", "/movie/3");
+  await expect(page.getByText("Open in library")).toHaveCount(0);
+});
+
+test("Downloads: each request's progress while it downloads, Play once it's ready", async ({ page }) => {
+  await serve(page, {
+    blofish: true,
+    blofishApi: {
+      "GET /me": blofishMe,
+      "GET /requests/downloads": [
+        request(1, "Arrival Day", "approved", {
+          movie_id: 3,
+          downloads: [{ media_title: "Arrival Day (2021)", status: "downloading", progress: 0.45, download_rate: 3_200_000, eta: 600, size: 1, quality: "1080p", error: null }],
+        }),
+        request(2, "Blue Harbour", "available", { movie_id: 4 }),
+        request(3, "Cold Light", "pending"),
+      ],
+    },
+  });
+  await page.goto("/blofish/downloads");
+  await page.locator(".pf-download").first().waitFor();
+  await expect(page.getByText(/Downloading · 45\.0% · 3\.1 MB\/s · 10m 0s left/)).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "45");
+  await expect(page.getByText("Waiting for approval")).toBeVisible();
+  await expect(page.getByText("Ready to play")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Play", exact: true })).toHaveAttribute("href", "/movie/4");
+  // A title that's ready opens Playfish's own page for it; one on its way, Explore's.
+  await expect(page.getByRole("link", { name: "Blue Harbour (2022)" })).toHaveAttribute("href", "/movie/4");
+  await expect(page.getByRole("link", { name: "Arrival Day (2021)" })).toHaveAttribute("href", "/blofish/discover/movie/501");
+  // The remote: Down goes from title to title; Right on a ready one reaches Play.
+  await page.locator(".pf-download-title").first().focus();
+  expect(await walk(page, "ArrowDown")).toEqual(["a:Arrival Day (2021)", "a:Blue Harbour (2022)", "a:Cold Light (2023)"]);
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowRight");
+  expect((await focused(page)).name).toBe("a:Play");
 });

@@ -93,6 +93,10 @@ pub struct User {
     /// Watching as the account's main profile.
     pub main: bool,
     pub color: String,
+    /// Explore (Blofish's Discover and requests) and Downloads (their requests on their way), with
+    /// a Blofish: always for an admin's main profile; otherwise as set for the account.
+    pub explore: bool,
+    pub downloads: bool,
     /// A profile was picked (or there's only one).
     #[serde(skip)]
     pub picked: bool,
@@ -136,12 +140,15 @@ struct SessionRow {
     profile_name: Option<String>,
     color: Option<String>,
     others: bool,
+    explore: bool,
+    downloads: bool,
 }
 
 async fn user_for(state: &AppState, token: &str) -> AppResult<Option<User>> {
     let row: Option<SessionRow> = sqlx::query_as(
         "SELECT s.user_id, a.username, a.role, s.profile_id, p.name AS profile_name, p.color,
-                EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = s.user_id AND o.id != s.user_id) AS others
+                EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = s.user_id AND o.id != s.user_id) AS others,
+                a.explore != 0 AS explore, a.downloads != 0 AS downloads
          FROM sessions s JOIN people a ON a.user_id = s.user_id
               LEFT JOIN profiles p ON p.id = s.profile_id AND p.account_id = s.user_id
          WHERE s.token = ? AND s.expires_at > ?",
@@ -151,6 +158,7 @@ async fn user_for(state: &AppState, token: &str) -> AppResult<Option<User>> {
     .fetch_optional(&state.db)
     .await?;
     let Some(r) = row else { return Ok(None) };
+    let admin = r.role == "admin";
     let main = User {
         user_id: r.user_id,
         username: r.username.clone(),
@@ -160,14 +168,24 @@ async fn user_for(state: &AppState, token: &str) -> AppResult<Option<User>> {
         account_role: r.role.clone(),
         main: true,
         color: "#3cc8c0".into(),
+        explore: admin || r.explore,
+        downloads: admin || r.downloads,
         // With no other profiles there's nothing to pick.
         picked: !r.others,
     };
     Ok(Some(match (r.profile_id, r.profile_name) {
         (Some(id), Some(name)) if id == r.user_id => User { username: name, color: r.color.unwrap_or(main.color.clone()), picked: true, ..main },
-        (Some(id), Some(name)) => {
-            User { user_id: id, username: name, role: "user".into(), main: false, color: r.color.unwrap_or(main.color.clone()), picked: true, ..main }
-        }
+        (Some(id), Some(name)) => User {
+            user_id: id,
+            username: name,
+            role: "user".into(),
+            main: false,
+            color: r.color.unwrap_or(main.color.clone()),
+            picked: true,
+            explore: r.explore,
+            downloads: r.downloads,
+            ..main
+        },
         // Not picked yet, or the profile was deleted.
         _ => main,
     }))
@@ -374,6 +392,9 @@ fn signed_in(u: &crate::accounts::Account) -> User {
         account_role: u.role.clone(),
         main: true,
         color: "#3cc8c0".into(),
+        // (The status that follows has the account's own.)
+        explore: u.role == "admin",
+        downloads: u.role == "admin",
         picked: false,
     }
 }
