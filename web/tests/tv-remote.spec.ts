@@ -1345,3 +1345,53 @@ test("a stream that's gone (stopped while the TV slept) starts again where it wa
   await expect(page.getByText(/Playback failed \(manifestLoadError\)/)).toBeVisible({ timeout: 30_000 });
   expect(starts).toHaveLength(before + 1);
 });
+
+test("a decode error (the TV's decoder giving up after jumps): plays on where it was, twice; then converts it; then says so", async ({ page }) => {
+  await serve(page);
+  // The browser's decode errors, made up: the video says error 3 when told to.
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, "error", { get: () => (window as unknown as { fakeError?: unknown }).fakeError ?? null });
+  });
+  const asked: { start: number; converting: boolean }[] = [];
+  let loads = 0;
+  await page.route((url) => url.pathname === "/api/playback/movie/1", (route) => {
+    const body = route.request().postDataJSON();
+    const converting = body.caps?.h264 === false;
+    asked.push({ start: Number(body.start ?? 0), converting });
+    return route.fulfill({
+      json: converting
+        ? { mode: "hls", url: "/api/hls/c1/index.m3u8", session: "c1", start: Number(body.start ?? 0), duration: 6000, summary: "Converting", video: "convert", audio: "convert" }
+        : { mode: "direct", url: "/api/stream/movie/1", session: null, start: 0, duration: 6000, summary: "", video: "copy", audio: "copy" },
+    });
+  });
+  // (The file and the stream never come: nothing plays, nothing fails by itself.)
+  await page.route((url) => url.pathname === "/api/stream/movie/1", () => void loads++);
+  await page.route((url) => url.pathname.startsWith("/api/hls/"), (route) => (route.request().method() === "DELETE" ? route.fulfill({ status: 204 }) : new Promise(() => {})));
+  await page.goto("/play/movie/1");
+  await page.locator(".pf-video").waitFor();
+  await page.waitForTimeout(500);
+  const fail = () =>
+    page.evaluate(() => {
+      (window as unknown as { fakeError: unknown }).fakeError = { code: 3, message: "PIPELINE_ERROR_DECODE: video decode error!" };
+      document.querySelector("video")!.dispatchEvent(new Event("error"));
+      (window as unknown as { fakeError: unknown }).fakeError = null;
+    });
+  // Twice: the file again, no message.
+  for (let n = 1; n <= 2; n++) {
+    const before = loads;
+    await fail();
+    await expect.poll(() => loads).toBeGreaterThan(before);
+    await expect(page.getByText("This won't play")).toHaveCount(0);
+    await page.waitForTimeout(1600);
+  }
+  // A third time: converted from where it was.
+  const askedBefore = asked.length;
+  await fail();
+  await expect.poll(() => asked.slice(askedBefore).some((a) => a.converting)).toBe(true);
+  await expect(page.getByText("This won't play")).toHaveCount(0);
+  // And when the conversion fails too: it says so.
+  await page.waitForTimeout(1600);
+  await fail();
+  await expect(page.getByText("This won't play")).toBeVisible();
+  await expect(page.getByText("error 3")).toBeVisible();
+});

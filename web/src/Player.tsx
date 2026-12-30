@@ -17,6 +17,10 @@ import { activeCues, parseVtt, type Cue } from "./vtt";
 
 /** How often the position is saved while playing. */
 const SAVE_EVERY_MS = 10_000;
+/** After a decode error, playing on the same way is tried this often within this long; then a file
+ *  played as it is is converted instead. */
+const RECOVER_TRIES = 2;
+const RECOVER_WINDOW_MS = 60_000;
 /** A jump past what's converted waits this long for more presses before converting from there. */
 const SEEK_SETTLE_MS = 700;
 /** A lost stream (a network error hls.js gave up on) is started again at most this often. */
@@ -237,6 +241,8 @@ function Video({
   const seekTimer = useRef<number | undefined>(undefined);
   // When a lost stream was last started again (once in a while, not in a loop).
   const lastReopen = useRef(0);
+  // When playing on after a decode error was last tried (recover).
+  const recoveries = useRef<number[]>([]);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [current, setCurrent] = useState<PlaybackInfo | null>(null);
@@ -332,6 +338,41 @@ function Video({
     lastSave.current = Date.now();
   }
 
+  /**
+   * After a decode error (often after jumping about: the TV's decoder gives up): carry on where it
+   * was, playing the same way (the file again, or a new conversion), a couple of times a minute;
+   * then a file played as it is is converted instead. False: nothing left to try, say so.
+   */
+  const recover = (): boolean => {
+    const i = info.current;
+    if (!i) return false;
+    const now = Date.now();
+    // (The video and hls.js can both report the same error: once is enough.)
+    if (now - (recoveries.current.at(-1) ?? 0) < 1500) return true;
+    recoveries.current = recoveries.current.filter((t) => now - t < RECOVER_WINDOW_MS);
+    const at = lastPos.current;
+    if (recoveries.current.length < RECOVER_TRIES) {
+      recoveries.current.push(now);
+      setWaiting(true);
+      if (i.mode === "direct") adopt({ ...i }, at);
+      else void open(at);
+      return true;
+    }
+    if (i.mode === "direct" && !converted) {
+      recoveries.current.push(now);
+      setConverted(true);
+      setWaiting(true);
+      void open(at, CONVERT_ALL);
+      return true;
+    }
+    return false;
+  };
+  // (For hls.js's handler, set up once a stream: the latest recover, which knows what's converted.)
+  const recoverRef = useRef(recover);
+  useEffect(() => {
+    recoverRef.current = recover;
+  });
+
   // Start, and stop the conversion on leaving.
   useEffect(() => {
     api
@@ -384,6 +425,7 @@ function Video({
             void open(lastPos.current);
             return;
           }
+          if (d.type === Hls.ErrorTypes.MEDIA_ERROR && recoverRef.current()) return;
           setError(`Playback failed (${d.details}).`);
         });
         hls.loadSource(current.url);
@@ -648,6 +690,7 @@ function Video({
               const err = e.currentTarget.error;
               if (!e.currentTarget.getAttribute("src") && !current) return;
               const code = err?.code;
+              if (code === 3 && recover()) return;
               const what = code === 4 ? "Your browser can't decode this file's video or sound." : code === 2 ? "The file couldn't be read (is the media share mounted in Playfish?)." : `Playback failed (error ${code ?? "?"}).`;
               setError(err?.message ? `${what} (${err.message})` : what);
             }}
