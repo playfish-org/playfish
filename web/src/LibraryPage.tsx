@@ -4,16 +4,34 @@
 //
 // A library's page: its films, series or artists as a grid, with search and sorting.
 
-import { useState } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { Artist, Library, Movie, Series } from "@libfish/web/api/types";
 import { EmptyState, Loading, PageHeader, SearchInput } from "@libfish/web/components/ui";
 import { decade, languageName, ListControls, titleSort, useListView, type ListConfig } from "@libfish/web/lib/listView";
 import { api, type Progress } from "./api";
-import { ArtistCard, MovieCard, SeriesCard, progressOf, useProgress, watchedEpisodes } from "./shared";
+import { ArtistCard, MovieCard, SeriesCard, progressOf, useBlofishAdmin, useProgress, watchedEpisodes } from "./shared";
 import { useRatings } from "./actions";
 import { VirtualGrid } from "./VirtualGrid";
+
+// Blofish's buttons for admins (scan folders, duplicates, rename files, add): fetched when needed.
+const LibraryAdmin = lazy(() => import("./LibraryAdmin"));
+
+/** The page's buttons: Blofish's for its admins, then the search. */
+function Actions({ lib, search }: { lib: Library; search: ReactNode }) {
+  const admin = useBlofishAdmin();
+  return (
+    <>
+      {admin && (
+        <Suspense fallback={null}>
+          <LibraryAdmin library={lib} />
+        </Suspense>
+      )}
+      {search}
+    </>
+  );
+}
 
 /** The titles in a library: those whose root folder is one of its folders. */
 function inLibrary<T extends { root_folder_id: number }>(lib: Library, items: T[] | undefined): T[] {
@@ -72,7 +90,7 @@ function MovieLibrary({ lib }: { lib: Library }) {
   const view = useListView(movieConfig(lib, progress, ratings), movies.data ? items : undefined, q);
   return (
     <div className="page">
-      <PageHeader title={lib.name} actions={<SearchInput value={q} onChange={setQ} placeholder={`Search ${lib.name.toLowerCase()}`} />} />
+      <PageHeader title={lib.name} actions={<Actions lib={lib} search={<SearchInput value={q} onChange={setQ} placeholder={`Search ${lib.name.toLowerCase()}`} />} />} />
       {movies.isPending ? (
         <Loading />
       ) : !items.length ? (
@@ -126,7 +144,7 @@ function SeriesLibrary({ lib }: { lib: Library }) {
   const view = useListView(seriesConfig(lib, seen, ratings), series.data ? items : undefined, q);
   return (
     <div className="page">
-      <PageHeader title={lib.name} actions={<SearchInput value={q} onChange={setQ} placeholder={`Search ${lib.name.toLowerCase()}`} />} />
+      <PageHeader title={lib.name} actions={<Actions lib={lib} search={<SearchInput value={q} onChange={setQ} placeholder={`Search ${lib.name.toLowerCase()}`} />} />} />
       {series.isPending ? (
         <Loading />
       ) : !items.length ? (
@@ -167,7 +185,7 @@ function MusicLibrary({ lib }: { lib: Library }) {
   const view = useListView(musicConfig(lib), artists.data ? items : undefined, q);
   return (
     <div className="page">
-      <PageHeader title={lib.name} actions={<SearchInput value={q} onChange={setQ} placeholder="Search artists" />} />
+      <PageHeader title={lib.name} actions={<Actions lib={lib} search={<SearchInput value={q} onChange={setQ} placeholder="Search artists" />} />} />
       {artists.isPending ? (
         <Loading />
       ) : !items.length ? (

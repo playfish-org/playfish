@@ -2,22 +2,24 @@
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// Blofish's admin pages in Playfish's Admin: approvals, the library, activity, indexers, settings.
+// Blofish's admin pages in Playfish's Admin: approvals, wanted, activity, indexers, settings.
 
 // The pages are Blofish's own (libfish web/blofish), under /blofish/…; Explore.tsx sets them up
 // (their API through /api/blofish, their own cache, who's signed in). Fetched only when an admin
-// first opens one. Pages that belong together get a row of tabs above them.
+// first opens one. Activity and Torrents get a row of tabs above them.
+//
+// The library itself is Playfish's own library pages (with Blofish's buttons for admins:
+// LibraryAdmin.tsx). From here: books and audiobooks (which Playfish doesn't play), adding a title,
+// and each title's page in Blofish (Manage in Blofish on Playfish's).
 
 import type { ReactNode } from "react";
-import { Navigate, NavLink, Route, Routes } from "react-router";
+import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import { Loading } from "@libfish/web/components/ui";
 import { at } from "@libfish/web/blofish/lib/router";
-import { libraryPath, useLibraries, visibleLibraries } from "@libfish/web/blofish/lib/libraries";
-import Movies from "@libfish/web/blofish/pages/Movies";
+import { useLibraries } from "@libfish/web/blofish/lib/libraries";
 import MovieDetail from "@libfish/web/blofish/pages/MovieDetail";
 import AddMedia from "@libfish/web/blofish/pages/AddMedia";
 import { LibraryPage } from "@libfish/web/blofish/pages/Libraries";
-import SeriesList from "@libfish/web/blofish/pages/SeriesList";
 import SeriesDetailPage from "@libfish/web/blofish/pages/SeriesDetail";
 import ArtistDetailPage from "@libfish/web/blofish/pages/ArtistDetail";
 import AlbumDetailPage from "@libfish/web/blofish/pages/AlbumDetail";
@@ -36,14 +38,15 @@ import NotFound from "@libfish/web/blofish/pages/NotFound";
 export default function BlofishAdmin() {
   return (
     <Routes>
-      <Route path="library" element={<FirstLibrary />} />
-      <Route path="library/:slug" element={<LibraryTabs><LibraryPage /></LibraryTabs>} />
+      <Route path="library/:slug" element={<BooksOrPlayfish />} />
       <Route path="library/:slug/add" element={<LibraryPage add />} />
-      <Route path="wanted" element={<LibraryTabs><Wanted /></LibraryTabs>} />
-      <Route path="movies" element={<Movies />} />
+      <Route path="wanted" element={<Wanted />} />
+      {/* (Blofish's pages go here after deleting a title: Playfish's Home instead.) */}
+      <Route path="library" element={<Navigate to="/" replace />} />
+      <Route path="movies" element={<Navigate to="/" replace />} />
+      <Route path="tv" element={<Navigate to="/" replace />} />
       <Route path="movies/add" element={<AddMedia kind="movie" />} />
       <Route path="movies/:id" element={<MovieDetail />} />
-      <Route path="tv" element={<SeriesList />} />
       <Route path="tv/add" element={<AddMedia kind="tv" />} />
       <Route path="tv/:id" element={<SeriesDetailPage />} />
       <Route path="music/artist/:id" element={<ArtistDetailPage />} />
@@ -78,19 +81,15 @@ function Tabs({ tabs, children }: { tabs: { to: string; label: string }[]; child
   );
 }
 
-/** Blofish's libraries (as its own menu lists them) and Wanted. */
-function LibraryTabs({ children }: { children: ReactNode }) {
-  const libs = useLibraries();
-  const tabs = [...visibleLibraries(libs.data ?? []).map((l) => ({ to: at(libraryPath(l)), label: l.name })), { to: at("/wanted"), label: "Wanted" }];
-  return <Tabs tabs={tabs}>{children}</Tabs>;
-}
-
-/** The first of Blofish's libraries. */
-function FirstLibrary() {
+/** A library's page: Blofish's for books and audiobooks (Playfish doesn't play them), else
+ *  Playfish's own (where admins have Blofish's buttons). */
+function BooksOrPlayfish() {
+  const { slug } = useParams();
   const libs = useLibraries();
   if (libs.isPending) return <Loading />;
-  const first = visibleLibraries(libs.data ?? [])[0];
-  return <Navigate to={at(first ? libraryPath(first) : "/wanted")} replace />;
+  const lib = libs.data?.find((l) => l.slug === slug);
+  if (lib && (lib.kind === "book" || lib.kind === "audiobook")) return <LibraryPage />;
+  return <Navigate to={`/library/${slug}`} replace />;
 }
 
 function DownloadTabs({ children }: { children: ReactNode }) {

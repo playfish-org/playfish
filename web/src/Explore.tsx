@@ -4,32 +4,24 @@
 //
 // Discover (Blofish's) and Requests, and Blofish's admin pages, through Playfish's pass-through.
 
-// Blofish's pages come from libfish (web/blofish) and call Blofish through /api/blofish, which
-// Playfish passes on for the person signed in (and leaves out what they may not watch). They sit
-// under /blofish/…, with a cache of their own: their lists have the same names as Playfish's.
+// Blofish's pages come from libfish (web/blofish), set up in blofish.tsx.
 
 import { lazy, Suspense } from "react";
 import { Link, Navigate, Route, Routes } from "react-router";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Badge, EmptyState, ErrorState, Loading, PageHeader, Poster, Progress } from "@libfish/web/components/ui";
 import { Icons } from "@libfish/web/components/icons";
 import { formatEta, formatPercent, formatSpeed, titleYear } from "@libfish/web/lib/format";
 import type { RequestDownload, RequestProgress } from "@libfish/web/api/types";
-import { api as blofish, ApiError, setApiBase } from "@libfish/web/blofish/api/client";
-import { setHost, setRouteBase } from "@libfish/web/blofish/lib/router";
+import { api as blofish } from "@libfish/web/blofish/api/client";
 import { AuthProvider } from "@libfish/web/blofish/lib/auth";
-import { ToastProvider } from "@libfish/web/blofish/lib/toast";
 import Discover from "@libfish/web/blofish/pages/Discover";
 import DiscoverDetailPage from "@libfish/web/blofish/pages/DiscoverDetail";
 import DiscoverArtistPage from "@libfish/web/blofish/pages/DiscoverMusic";
 import Requests from "@libfish/web/blofish/pages/Requests";
 import NotFound from "@libfish/web/blofish/pages/NotFound";
 import type { User } from "./api";
-
-setApiBase("/api/blofish");
-setRouteBase("/blofish");
-// A title that's in the library opens to Play (and, for admins, to Blofish's page for it too).
-setHost({ libraryPages: true, watch: (kind, id) => (kind === "movie" ? `/movie/${id}` : `/series/${id}`) });
+import { BlofishScope } from "./blofish";
 
 // Blofish's admin pages: fetched when an admin first opens one.
 const BlofishAdmin = lazy(() => import("./BlofishAdmin"));
@@ -37,24 +29,12 @@ const BlofishAdmin = lazy(() => import("./BlofishAdmin"));
 /** Where Explore is (App.tsx has it too, so the menu doesn't load this file). */
 const EXPLORE_PATH = "/blofish/discover";
 
-const queries = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 15_000,
-      refetchOnWindowFocus: false,
-      retry: (count, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,
-    },
-  },
-});
-
 /** Blofish's pages, for this person (the routes under /blofish/). */
 export default function BlofishPages({ user }: { user: User }) {
   return (
-    <QueryClientProvider client={queries}>
-      <ToastProvider>
-        <AsBlofishUser user={user} />
-      </ToastProvider>
-    </QueryClientProvider>
+    <BlofishScope>
+      <AsBlofishUser user={user} />
+    </BlofishScope>
   );
 }
 

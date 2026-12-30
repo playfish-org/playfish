@@ -1099,7 +1099,7 @@ test("Requests: each request's progress while it downloads, Play once it's ready
 });
 
 test("Blofish's admin pages: in the menu for admins with a Blofish, under their own heading", async ({ page }) => {
-  const entries = ["Approvals", "Library", "Activity", "Indexers", "Blofish settings", "Services"];
+  const entries = ["Approvals", "Wanted", "Activity", "Indexers", "Blofish settings", "Services"];
   const menu = async () => {
     await page.locator(".sidebar a[href='/watchlist']").waitFor({ state: "attached" });
     return page.locator(".sidebar .nav-link").evaluateAll((els) => els.map((e) => e.textContent?.trim() ?? ""));
@@ -1158,4 +1158,37 @@ test("Admin → Users: a library kept to some people is off for others, and swit
   // alex is one of Series' people now, with sam; nothing else changed.
   expect(libraries).toEqual([{ library_id: 2, users: [3, 2], on_home: true }]);
   expect(access).toEqual([{ libraries: null, max_level: 4, allow_unrated: false, max_quality: "original" }]);
+});
+
+test("a library for Blofish's admins: its buttons above the titles, Manage in Blofish on a title, books in the menu", async ({ page }) => {
+  const audiobooks = { ...library(9, "Audiobooks", "audiobooks", "audiobook"), icon: "headphones" };
+  await serve(page, { blofish: true, blofishApi: { "GET /system/status": { tasks: [] }, "GET /library/duplicates": [] } });
+  await page.route((url) => url.pathname === "/api/libraries", (route) =>
+    route.fulfill({ json: [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv"), audiobooks] }),
+  );
+  await page.goto("/library/movies");
+  const header = page.locator(".page-header");
+  await expect(header.getByRole("button", { name: "Scan folders" })).toBeVisible();
+  await expect(header.getByRole("button", { name: "Rename files" })).toBeVisible();
+  await expect(header.getByRole("link", { name: "Add movie" })).toHaveAttribute("href", "/blofish/library/movies/add");
+  // Books and audiobooks (Playfish doesn't play them): in the menu, to Blofish's page for them.
+  await expect(page.locator(".sidebar a[href='/blofish/library/audiobooks']")).toHaveCount(1);
+  // A title: its page in Blofish.
+  await page.goto("/movie/3");
+  await expect(page.getByRole("link", { name: "Manage in Blofish" })).toHaveAttribute("href", "/blofish/movies/3");
+
+  // Not for users.
+  await page.unrouteAll();
+  const anna = { user_id: 2, username: "anna", role: "user" as const, account_id: 2, account_name: "anna", account_role: "user" as const, explore: true, downloads: true };
+  await serve(page, { blofish: true, who: anna });
+  await page.route((url) => url.pathname === "/api/libraries", (route) =>
+    route.fulfill({ json: [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv"), audiobooks] }),
+  );
+  await page.goto("/library/movies");
+  await page.locator(".media-card").first().waitFor();
+  await expect(page.getByRole("button", { name: "Scan folders" })).toHaveCount(0);
+  await expect(page.locator(".sidebar a[href='/blofish/library/audiobooks']")).toHaveCount(0);
+  await page.goto("/movie/3");
+  await page.getByRole("link", { name: /Play/ }).first().waitFor();
+  await expect(page.getByRole("link", { name: "Manage in Blofish" })).toHaveCount(0);
 });

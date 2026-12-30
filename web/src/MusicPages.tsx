@@ -11,7 +11,7 @@ import type { Track } from "@libfish/web/api/types";
 import MediaHero from "@libfish/web/components/MediaHero";
 import { ErrorState, Loading, Poster } from "@libfish/web/components/ui";
 import { api, streamUrl } from "./api";
-import { clock } from "./shared";
+import { clock, ManageInBlofish } from "./shared";
 import { AddToPlaylist, Stars, useRatings } from "./actions";
 import type { NewEntry } from "./api";
 
@@ -25,6 +25,9 @@ export function ArtistPage() {
   return (
     <MediaHero title={a.name} year={null} posterUrl={a.image_url} backdropUrl={a.backdrop_url} kind="music" square facts={a.genres.slice(0, 5).join(", ")}>
       {a.overview && <p className="overview">{a.overview}</p>}
+      <div className="pf-row-buttons">
+        <ManageInBlofish path={`/music/artist/${a.id}`} />
+      </div>
       <div className="poster-grid pf-albums">
         {albums.map((al) => (
           <Link key={al.id} to={`/album/${al.id}`} className="media-card">

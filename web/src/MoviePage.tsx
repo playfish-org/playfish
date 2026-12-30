@@ -10,7 +10,7 @@ import MediaHero from "@libfish/web/components/MediaHero";
 import { Badge, ErrorState, Loading } from "@libfish/web/components/ui";
 import { languageName, resolutionLabel } from "@libfish/web/lib/listView";
 import { api } from "./api";
-import { clock, progressOf, tvLayout, useProgress } from "./shared";
+import { clock, ManageInBlofish, progressOf, tvLayout, useProgress } from "./shared";
 import { TvDetail } from "./TvDetail";
 import { AddToPlaylist, Stars, TrailerButton, useRatings, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
 
@@ -40,9 +40,13 @@ export default function MoviePage() {
       <WatchlistButton kind="movie" id={m.id} listed={watchlist.has.has(`movie:${m.id}`)} />
       <AddToPlaylist kind="video" items={() => [{ kind: "movie", item_id: m.id, parent_id: null, title: m.title, subtitle: m.year ? String(m.year) : "", poster_url: m.poster_url, duration: null }]} />
       <Stars kind="movie" id={m.id} rating={ratings.get(`movie:${m.id}`)} />
+      <ManageInBlofish path={`/movies/${m.id}`} />
     </>
   ) : (
-    <span className="muted">Not on disk yet.</span>
+    <>
+      <span className="muted">Not on disk yet.</span>
+      <ManageInBlofish path={`/movies/${m.id}`} />
+    </>
   );
   if (tvLayout())
     return (

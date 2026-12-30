@@ -13,6 +13,24 @@ import { api, type Access, type PlayKind, type Progress } from "./api";
 
 export const STATUS_KEY = ["status"];
 
+/** An admin (on their main profile) of a Playfish that plays Blofish's library: Blofish's buttons
+ *  and pages are theirs. */
+export function useBlofishAdmin(): boolean {
+  const s = useQuery({ queryKey: STATUS_KEY, queryFn: api.status, staleTime: Infinity });
+  return s.data?.source === "blofish" && s.data.user?.role === "admin";
+}
+
+/** For such an admin: a title's page in Blofish (search for a release, rename, delete, monitor).
+ *  `path` is Blofish's: "/movies/3", "/tv/5", "/music/artist/7". */
+export function ManageInBlofish({ path }: { path: string }) {
+  if (!useBlofishAdmin()) return null;
+  return (
+    <Link className="btn" to={`/blofish${path}`} title="Its page in Blofish: search for a release, rename, delete, monitor">
+      Manage in Blofish
+    </Link>
+  );
+}
+
 /** Whether the TV layout is on (Preferences → This device; on by itself on TVs). */
 export const tvLayout = () => document.documentElement.classList.contains("tv");
 

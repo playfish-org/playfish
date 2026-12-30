@@ -13,7 +13,7 @@ import { Badge, ErrorState, Loading } from "@libfish/web/components/ui";
 import { episodeCode, formatDate } from "@libfish/web/lib/format";
 import { api, type Mark, type Progress } from "./api";
 import { AddToPlaylist, Stars, TrailerButton, useRatings, useRefreshState, useWatchlist, WatchedButton, WatchlistButton } from "./actions";
-import { clock, progressOf, tvLayout, useProgress } from "./shared";
+import { clock, ManageInBlofish, progressOf, tvLayout, useProgress } from "./shared";
 import { TvDetail, TvSeasons } from "./TvDetail";
 
 /** The episode to carry on with: the one in progress, else the first not watched. */
@@ -65,6 +65,7 @@ export default function SeriesPage() {
       <WatchedButton watched={watchedAll} items={all.map((e) => mark(s, e))} label={["Mark all watched", "Mark all unwatched"]} />
       <WatchlistButton kind="series" id={s.id} listed={watchlist.has.has(`series:${s.id}`)} />
       <Stars kind="series" id={s.id} rating={ratings.get(`series:${s.id}`)} />
+      <ManageInBlofish path={`/tv/${s.id}`} />
     </>
   );
   if (tvLayout())

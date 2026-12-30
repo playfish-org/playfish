@@ -100,7 +100,7 @@ const SLIDERS = (
 /** Blofish's admin pages, in the menu: each entry, and the pages it's the menu's place for. */
 const BLOFISH_ADMIN: { to: string; label: string; icon: ReactNode; at: RegExp }[] = [
   { to: "/blofish/requests", label: "Approvals", icon: Icons.requests, at: /^\/blofish\/requests/ },
-  { to: "/blofish/library", label: "Library", icon: Icons.movies, at: /^\/blofish\/(library|wanted|movies|tv|music|books)(\/|$)/ },
+  { to: "/blofish/wanted", label: "Wanted", icon: Icons.wanted, at: /^\/blofish\/wanted(\/|$)/ },
   { to: "/blofish/activity", label: "Activity", icon: Icons.activity, at: /^\/blofish\/(activity|torrents)(\/|$)/ },
   { to: "/blofish/indexers", label: "Indexers", icon: Icons.indexers, at: /^\/blofish\/indexers(\/|$)/ },
   { to: "/blofish/settings", label: "Blofish settings", icon: Icons.settings, at: /^\/blofish\/settings(\/|$)/ },
@@ -117,6 +117,9 @@ function Layout({ user, blofish }: { user: User; blofish: boolean }) {
   // Asked again every few seconds while empty (Playfish may still be loading the library).
   const libraries = useQuery({ queryKey: ["libraries"], queryFn: api.libraries, refetchInterval: (q) => (q.state.data?.length ? false : 3000) });
   const shown = (libraries.data ?? []).filter((l) => playable(l.kind));
+  // Books and audiobooks (Playfish doesn't play them): Blofish's pages for them, for its admins.
+  const books =
+    blofish && user.role === "admin" ? (libraries.data ?? []).filter((l) => (l.kind === "book" || l.kind === "audiobook") && (l.root_folders.length > 0 || l.is_default)) : [];
   const signOut = async () => {
     await api.logout();
     qc.clear();
@@ -168,6 +171,12 @@ function Layout({ user, blofish }: { user: User; blofish: boolean }) {
             {shown.map((l) => (
               <NavLink key={l.id} to={`/library/${l.slug}`} className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
                 {(Icons as Record<string, ReactNode>)[l.icon] ?? KIND_ICON[l.kind] ?? Icons.movies}
+                <span>{l.name}</span>
+              </NavLink>
+            ))}
+            {books.map((l) => (
+              <NavLink key={l.id} to={`/blofish/library/${l.slug}`} className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+                {(Icons as Record<string, ReactNode>)[l.icon] ?? (l.kind === "audiobook" ? Icons.headphones : Icons.book)}
                 <span>{l.name}</span>
               </NavLink>
             ))}
