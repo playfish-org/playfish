@@ -12,7 +12,7 @@ import { episodeCode, errorMessage } from "@libfish/web/lib/format";
 import { api, QUALITIES, type Caps, type Choice, type Markers, type PlaybackInfo, type Prefs, type PreviewManifest, type SaveProgress, type Tracks } from "./api";
 import { browserCaps, nativeHls } from "./caps";
 import { bridge } from "./tv";
-import { clock } from "./shared";
+import { clock, NO_POSTER } from "./shared";
 import { activeCues, parseVtt, type Cue } from "./vtt";
 
 /** How often the position is saved while playing. */
@@ -176,7 +176,6 @@ const nextLink = (n: Next) => `/play/${n.kind}/${n.id}?${n.query}`;
 const serverKey = (c: Choice) => `${c.audio}|${c.subtitle?.startsWith("e") ? c.subtitle : ""}|${c.quality}`;
 
 /** A transparent pixel, for the video's picture before it starts. */
-const NO_POSTER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 /** Seconds before the next episode starts by itself. */

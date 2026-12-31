@@ -22,6 +22,7 @@ mod fingerprint;
 mod hwaccel;
 mod libraries;
 mod library;
+mod livetv;
 mod lists;
 mod local;
 mod playing;

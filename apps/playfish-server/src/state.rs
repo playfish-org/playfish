@@ -44,6 +44,8 @@ pub struct Inner {
     pub playing: crate::playing::Playing,
     /// Preview thumbnails, intros and credits, made in the background.
     pub analysis: crate::analysis::Analysis,
+    /// Live TV: the channels, guides and stream sessions the services gave.
+    pub live: crate::livetv::Live,
 }
 
 /// How Playfish converts (setting "transcoder").
@@ -131,6 +133,7 @@ impl AppState {
             transcoder: RwLock::new(transcoder),
             playing: Default::default(),
             analysis,
+            live: Default::default(),
         })))
     }
 

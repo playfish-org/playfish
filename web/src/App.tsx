@@ -34,6 +34,9 @@ const LibrariesPage = lazy(() => import("./AdminPages").then((m) => ({ default: 
 const NowPlayingPage = lazy(() => import("./AdminPages").then((m) => ({ default: m.NowPlayingPage })));
 // Explore and Downloads: Blofish's pages (fetched when first opened).
 const BlofishPages = lazy(() => import("./Explore"));
+// Live TV (fetched when first opened).
+const LiveGuide = lazy(() => import("./LiveTv").then((m) => ({ default: m.LiveGuide })));
+const LivePlayer = lazy(() => import("./LiveTv").then((m) => ({ default: m.LivePlayer })));
 const EXPLORE_PATH = "/blofish/discover";
 const DOWNLOADS_PATH = "/blofish/downloads";
 
@@ -64,9 +67,20 @@ export default function App() {
     <Routes>
       <Route path="/who" element={<ProfilePicker />} />
       <Route path="/play/:kind/:id" element={<Player />} />
-      <Route element={<Layout user={s.user} blofish={blofish} />}>
+      {s.live_tv && (
+        <Route
+          path="/live/:id"
+          element={
+            <Suspense fallback={<Loading />}>
+              <LivePlayer />
+            </Suspense>
+          }
+        />
+      )}
+      <Route element={<Layout user={s.user} blofish={blofish} liveTv={s.live_tv} />}>
         <Route index element={<Home />} />
         <Route path="/library/:slug" element={<LibraryPage />} />
+        {s.live_tv && <Route path="/live" element={<LiveGuide />} />}
         <Route path="/movie/:id" element={<MoviePage />} />
         <Route path="/series/:id" element={<SeriesPage />} />
         <Route path="/artist/:id" element={<ArtistPage />} />
@@ -112,7 +126,7 @@ const BLOFISH_ADMIN: { to: string; label: string; icon: ReactNode; at: RegExp }[
 
 const KIND_ICON: Record<string, ReactNode> = { movie: Icons.movies, tv: Icons.tv, music: Icons.music, audiobook: Icons.headphones };
 
-function Layout({ user, blofish }: { user: User; blofish: boolean }) {
+function Layout({ user, blofish, liveTv }: { user: User; blofish: boolean; liveTv: boolean }) {
   const [open, setOpen] = useState(false);
   const [about, closeAbout] = useAboutOpen();
   const qc = useQueryClient();
@@ -153,6 +167,12 @@ function Layout({ user, blofish }: { user: User; blofish: boolean }) {
               {Icons.discover}
               <span>Home</span>
             </NavLink>
+            {liveTv && (
+              <NavLink to="/live" end className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+                {Icons.live}
+                <span>Live TV</span>
+              </NavLink>
+            )}
             {blofish && user.explore && (
               <NavLink to={EXPLORE_PATH} className={() => (location.pathname.startsWith("/blofish/discover") ? "nav-link active" : "nav-link")}>
                 {Icons.search}

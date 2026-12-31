@@ -1544,3 +1544,63 @@ test("a decode error (the TV's decoder giving up after jumps): plays on where it
   await expect(page.getByText("This won't play")).toBeVisible();
   await expect(page.getByText("error 3")).toBeVisible();
 });
+
+/** Live TV: 30 channels, each with an hour-long programme from an hour back (channel 2: a film that began half an hour ago, 3 hours long). */
+function liveTv() {
+  const now = Math.floor(Date.now() / 1000);
+  const origin = Math.floor(now / 1800) * 1800;
+  const channels = Array.from({ length: 30 }, (_, i) => ({
+    id: `pluto-${i + 1}`, source: "pluto", number: i + 1, name: `Channel ${i + 1}`, logo: null, category: i % 2 ? "News" : "Movies", summary: `About channel ${i + 1}.`,
+  }));
+  const guide = Object.fromEntries(
+    channels.map((c, i) => {
+      const hourly = (from: number, n: number) => Array.from({ length: n }, (_, k) => ({ start: from + k * 3600, end: from + (k + 1) * 3600, title: `Show ${i + 1}.${k}`, episode: null, summary: "", rating: null }));
+      const programs = i === 1 ? [{ start: origin - 1800, end: origin + 9000, title: "Long Film", episode: null, summary: "A long one.", rating: "PG" }, ...hourly(origin + 9000, 12)] : hourly(origin - 3600, 15);
+      return [c.id, programs];
+    }),
+  );
+  return { channels, guide };
+}
+
+test("Live TV with the remote: starts on what's on now, Right and Left go through the day, OK plays, Down changes channel, Back returns to that channel", async ({ page }) => {
+  const { channels, guide } = liveTv();
+  const status = {
+    configured: true, source: "local", blofish_url: "", library_updated_at: null, library_error: null, needs_profile: false, live_tv: true,
+    user: { ...user, explore: true, downloads: true },
+  };
+  await serve(page, { api: { "GET /status": status, "GET /livetv/channels": { channels, favourites: [] }, "GET /livetv/guide": guide } });
+  await page.goto("/live");
+  await expect(page.locator(".nav-link", { hasText: "Live TV" })).toHaveCount(1);
+  // The first channel's programme on now has the focus; the details say what it is.
+  await expect.poll(async () => (await focused(page)).name).toMatch(/Show 1\.1/);
+  await expect(page.locator(".pf-live-details h2")).toHaveText("Show 1.1");
+  // Right through the day: the guide moves along with the focus (Now comes back on), and Left all the way back.
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await focused(page)).name).toMatch(/Show 1\.6/);
+  await expect(page.getByRole("button", { name: "Now", exact: true })).toBeEnabled();
+  const box = (await page.evaluate(() => document.activeElement!.getBoundingClientRect().left)) as number;
+  const view = (await page.locator(".pf-guide-progs").first().boundingBox())!;
+  expect(box).toBeGreaterThanOrEqual(view.x);
+  expect(box).toBeLessThan(view.x + view.width);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await focused(page)).name).toMatch(/Show 1\.1/);
+  await expect(page.getByRole("button", { name: "Now", exact: true })).toBeDisabled();
+  // Down: the film on channel 2 (begun before the guide's left edge, its title still there).
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => (await focused(page)).name).toMatch(/Long Film/);
+  // Left: the channel itself; OK watches it.
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await focused(page)).name).toMatch(/Channel 2/);
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/live\/pluto-2$/);
+  await expect(page.locator(".pf-live-info")).toContainText("Long Film");
+  // (An empty picture until the first frame: not Android's grey play button on white.)
+  await expect(page.locator("video.pf-video")).toHaveAttribute("poster", /^data:image\//);
+  // Down in the player: the next channel (in place of this one: Back goes to the guide).
+  await page.keyboard.press("ArrowDown");
+  await page.waitForURL(/\/live\/pluto-3$/);
+  await expect(page.locator(".pf-live-info")).toContainText("Show 3.1");
+  expect(await page.evaluate(() => (window as unknown as { playfishBack: () => boolean }).playfishBack())).toBe(true);
+  await page.waitForURL(/\/live$/);
+  await expect.poll(async () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"))).toBe("pluto-3");
+});

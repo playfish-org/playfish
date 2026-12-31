@@ -55,6 +55,34 @@ export interface Status {
   library_updated_at: string | null;
   library_error: string | null;
   needs_profile: boolean;   // signed in, but "Who's watching?" first
+  live_tv: boolean;   // Live TV is in the menu: a service is on and this person may watch it
+}
+
+/** A Live TV channel (Pluto TV's or Plex's). */
+export interface LiveChannel {
+  id: string;   // "pluto-…" | "plex-…"
+  source: "pluto" | "plex";
+  number: number | null;   // the service's channel number (Pluto's)
+  name: string;
+  logo: string | null;
+  category: string;
+  summary: string;
+}
+
+/** A programme on a channel; times are Unix seconds. */
+export interface LiveProgram {
+  start: number;
+  end: number;
+  title: string;
+  episode: string | null;   // an episode's name (the series is the title)
+  summary: string;
+  rating: string | null;
+}
+
+export interface LiveTvSettings {
+  pluto: boolean;
+  plex: boolean;
+  plex_linked: boolean;   // Plex's channels need a Plex account, linked at plex.tv/link
 }
 export type PlayKind = "movie" | "episode" | "track" | "audiobook";
 /** Blofish's library, or Playfish's own folders. */
@@ -199,6 +227,14 @@ export const api = {
   artist: (id: number) => get<ArtistDetail>(`/artists/${id}`),
   album: (id: number) => get<AlbumDetail>(`/albums/${id}`),
   audiobooks: () => get<BookEntry[]>("/audiobooks"),
+  liveChannels: () => get<{ channels: LiveChannel[]; favourites: string[] }>("/livetv/channels"),
+  liveGuide: (ids: string[], from: number, to: number) => get<Record<string, LiveProgram[]>>(`/livetv/guide?ids=${ids.map(encodeURIComponent).join(",")}&from=${from}&to=${to}`),
+  liveFavourite: (id: string, on: boolean) => request<void>(on ? "PUT" : "DELETE", `/livetv/favourites/${encodeURIComponent(id)}`),
+  liveTvSettings: () => get<LiveTvSettings>("/admin/livetv"),
+  setLiveTv: (pluto: boolean, plex: boolean) => request<LiveTvSettings>("PUT", "/admin/livetv", { pluto, plex }),
+  plexLink: () => request<{ id: number; code: string }>("POST", "/admin/livetv/plex"),
+  plexLinked: (pin: number) => get<LiveTvSettings>(`/admin/livetv/plex/${pin}`),
+  plexUnlink: () => request<LiveTvSettings>("DELETE", "/admin/livetv/plex"),
   audiobook: (id: number) => get<AudiobookDetail>(`/audiobooks/${id}`),
   gpu: () => get<GpuSettings>("/settings/gpu"),
   setGpu: (mode: GpuMode, device: string | null) => request<GpuSettings>("PUT", "/settings/gpu", { mode, device }),

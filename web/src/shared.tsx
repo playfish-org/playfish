@@ -35,6 +35,12 @@ export function ManageInBlofish({ path }: { path: string }) {
 /** Whether the TV layout is on (Preferences → This device; on by itself on TVs). */
 export const tvLayout = () => document.documentElement.classList.contains("tv");
 
+/**
+ * An empty picture for a video until its first frame: without one, Android's web view shows its
+ * own placeholder (a grey play button on white).
+ */
+export const NO_POSTER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
 /** Age limits: the highest level someone may watch, its name and what it allows. */
 export const LEVELS: [Access["max_level"], string, string][] = [
   [4, "Everything", "No age limit"],

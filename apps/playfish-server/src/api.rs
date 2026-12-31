@@ -68,6 +68,7 @@ pub fn router() -> Router<AppState> {
         .route("/progress/{kind}/{id}", put(save_progress).get(progress))
         .merge(crate::lists::routes())
         .merge(crate::audiobooks::routes())
+        .merge(crate::livetv::routes())
         .merge(crate::admin::routes())
         .merge(crate::local::admin::routes())
         .merge(crate::profiles::routes())
@@ -239,6 +240,8 @@ struct Status {
     /// The library copy: when it was last brought up to date, and why not, if it failed.
     library_updated_at: Option<String>,
     library_error: Option<String>,
+    /// Live TV is in the menu: a service is on and this person may watch it.
+    live_tv: bool,
 }
 
 async fn status(State(s): State<AppState>, jar: CookieJar) -> AppResult<Json<Status>> {
@@ -255,6 +258,10 @@ async fn status(State(s): State<AppState>, jar: CookieJar) -> AppResult<Json<Sta
         library_updated_at: lib.updated_at.clone(),
         library_error: lib.error.clone(),
         needs_profile: user.as_ref().is_some_and(|u| !u.picked),
+        live_tv: match &user {
+            Some(u) if u.picked => crate::livetv::available(&s, u).await?,
+            _ => false,
+        },
         user,
     }))
 }
