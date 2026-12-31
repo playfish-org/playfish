@@ -2,16 +2,16 @@
 // Playfish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// A library's page: its films, series or artists as a grid, with search and sorting.
+// A library's page: its films, series, artists or audiobooks as a grid, with search and sorting.
 
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { Artist, Library, Movie, Series } from "@libfish/web/api/types";
+import type { Artist, BookEntry, Library, Movie, Series } from "@libfish/web/api/types";
 import { EmptyState, Loading, PageHeader, SearchInput } from "@libfish/web/components/ui";
 import { decade, languageName, ListControls, titleSort, useListView, type ListConfig } from "@libfish/web/lib/listView";
 import { api, type Progress } from "./api";
-import { ArtistCard, MovieCard, SeriesCard, progressOf, useBlofishAdmin, useProgress, watchedEpisodes } from "./shared";
+import { ArtistCard, AudiobookCard, AudiobookSeriesCard, MovieCard, SeriesCard, progressOf, seriesOrder, useBlofishAdmin, useProgress, watchedEpisodes } from "./shared";
 import { useRatings } from "./actions";
 import { VirtualGrid } from "./VirtualGrid";
 
@@ -48,6 +48,7 @@ export default function LibraryPage() {
   if (lib.kind === "movie") return <MovieLibrary key={lib.id} lib={lib} />;
   if (lib.kind === "tv") return <SeriesLibrary key={lib.id} lib={lib} />;
   if (lib.kind === "music") return <MusicLibrary key={lib.id} lib={lib} />;
+  if (lib.kind === "audiobook") return <AudiobookLibrary key={lib.id} lib={lib} />;
   return <EmptyState title={`Playfish can't play ${lib.name} yet`} />;
 }
 
@@ -194,6 +195,130 @@ function MusicLibrary({ lib }: { lib: Library }) {
         <>
           <ListControls view={view} noun={["artist", "artists"]} />
           <VirtualGrid items={view.shown} keyOf={(a) => a.id} render={(a) => <ArtistCard a={a} />} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function audiobookConfig(lib: Library, progress: Map<string, Progress>): ListConfig<BookEntry> {
+  const p = (b: BookEntry) => progressOf(progress, "audiobook", b.id);
+  const left = (b: BookEntry) => {
+    const x = p(b);
+    return x && !x.watched ? x.duration - x.position : null;
+  };
+  return {
+    storageKey: `playfish.${lib.slug}`,
+    id: (b) => b.id,
+    text: (b) => [b.title, b.author_name, b.series ?? "", ...b.narrators].join(" "),
+    quick: [
+      { key: "unheard", label: "Not started", test: (b) => !p(b) },
+      { key: "progress", label: "In progress", test: (b) => !!p(b) && !p(b)!.watched },
+      { key: "finished", label: "Finished", test: (b) => !!p(b)?.watched },
+    ],
+    fields: [
+      { key: "author", label: "Author", values: (b) => [b.author_name] },
+      { key: "series", label: "Series", values: (b) => (b.series ? [b.series] : []) },
+      { key: "narrator", label: "Narrator", values: (b) => b.narrators },
+      { key: "decade", label: "Decade", values: (b) => decade(b.year), order: "desc" },
+    ],
+    sorts: [
+      // (An author's books in series order, then the rest by title.)
+      { key: "author", label: "Author", value: (b) => `${b.author_sort_name.toLowerCase()} ${b.series ? `0 ${seriesOrder(b)}` : `1 ${titleSort(b.title)}`}` },
+      { key: "title", label: "Title", value: (b) => titleSort(b.title) },
+      { key: "series", label: "Series", value: seriesOrder },
+      { key: "year", label: "Year", value: (b) => b.year, desc: true },
+      { key: "listened", label: "Date Listened", value: (b) => p(b)?.updated_at ?? null, desc: true },
+      { key: "left", label: "Time Left", value: left },
+      { key: "length", label: "Length", value: (b) => b.runtime_min, desc: true },
+    ],
+    defaultSort: "author",
+  };
+}
+
+/** A card on the Audiobooks page: a book, or (grouped) a series of them. */
+type Shelved = { book: BookEntry } | { series: string; books: BookEntry[] };
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/**
+ * The books shown, with each series of two or more books in the library as one card where its
+ * first book shown would be (sorted by title: where the series' name would be). A series shows
+ * when any of its books passes the filters; its card has them all.
+ */
+function groupSeries(shown: BookEntry[], all: BookEntry[], byTitle: boolean, desc: boolean): Shelved[] {
+  const key = (b: BookEntry) => b.series?.trim().toLowerCase() || null;
+  const series = new Map<string, BookEntry[]>();
+  for (const b of all) {
+    const k = key(b);
+    if (k) series.set(k, [...(series.get(k) ?? []), b]);
+  }
+  const placed = new Set<string>();
+  const out: Shelved[] = [];
+  for (const b of shown) {
+    const k = key(b);
+    const books = k ? series.get(k) : undefined;
+    if (!k || !books || books.length < 2) out.push({ book: b });
+    else if (!placed.has(k)) {
+      placed.add(k);
+      out.push({ series: b.series!.trim(), books: [...books].sort((x, y) => collator.compare(seriesOrder(x)!, seriesOrder(y)!)) });
+    }
+  }
+  if (byTitle) {
+    const name = (s: Shelved) => titleSort("book" in s ? s.book.title : s.series);
+    out.sort((a, b) => collator.compare(name(a), name(b)) * (desc ? -1 : 1));
+  }
+  return out;
+}
+
+/** Whether a library's Audiobooks page groups series, remembered per library on this device. */
+function useGrouped(lib: Library): [boolean, (on: boolean) => void] {
+  const storageKey = `playfish.${lib.slug}.groupSeries`;
+  const [on, setOn] = useState(() => localStorage.getItem(storageKey) === "1");
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, on ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, [storageKey, on]);
+  return [on, setOn];
+}
+
+function AudiobookLibrary({ lib }: { lib: Library }) {
+  const books = useQuery({ queryKey: ["audiobooks"], queryFn: api.audiobooks });
+  const progress = useProgress();
+  const [q, setQ] = useState("");
+  const [grouped, setGrouped] = useGrouped(lib);
+  const items = inLibrary(lib, books.data);
+  const view = useListView(audiobookConfig(lib, progress), books.data ? items : undefined, q);
+  const { sort, desc } = view.state;
+  const cards = useMemo<Shelved[]>(
+    () => (grouped ? groupSeries(view.shown, view.items, sort === "title", desc) : view.shown.map((book) => ({ book }))),
+    [grouped, view.shown, view.items, sort, desc],
+  );
+  return (
+    <div className="page">
+      <PageHeader title={lib.name} actions={<Actions lib={lib} search={<SearchInput value={q} onChange={setQ} placeholder="Search books, authors, series" />} />} />
+      {books.isPending ? (
+        <Loading />
+      ) : !items.length ? (
+        <EmptyState title="No audiobooks on disk yet" />
+      ) : (
+        <>
+          <ListControls view={view} noun={["book", "books"]}>
+            <label className="lv-check" title="Show each series as one card">
+              <input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} />
+              Group series
+            </label>
+          </ListControls>
+          <VirtualGrid
+            items={cards}
+            keyOf={(c) => ("book" in c ? c.book.id : `series:${c.series}`)}
+            render={(c) =>
+              "book" in c ? <AudiobookCard b={c.book} p={progressOf(progress, "audiobook", c.book.id)} /> : <AudiobookSeriesCard series={c.series} books={c.books} progress={progress} />
+            }
+          />
         </>
       )}
     </div>

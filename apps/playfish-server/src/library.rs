@@ -11,7 +11,7 @@
 //! library is scanned now and then (local/scan.rs), and the lists loaded again after each scan.
 
 use crate::state::AppState;
-use libfish_model::{Artist, ChangeEntity, Library, Movie, Series};
+use libfish_model::{Artist, BookEntry, ChangeEntity, Library, Movie, Series};
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +22,8 @@ pub struct Snapshot {
     pub movies: Vec<Movie>,
     pub series: Vec<Series>,
     pub artists: Vec<Artist>,
+    /// Audiobooks on disk (from Blofish; Playfish's own library has none).
+    pub audiobooks: Vec<BookEntry>,
     /// Blofish's change number the lists are as of (None: not loaded yet).
     #[serde(skip)]
     pub seq: Option<i64>,
@@ -88,14 +90,15 @@ struct Stale {
     movies: bool,
     series: bool,
     artists: bool,
+    audiobooks: bool,
 }
 
 impl Stale {
     fn all() -> Self {
-        Stale { libraries: true, movies: true, series: true, artists: true }
+        Stale { libraries: true, movies: true, series: true, artists: true, audiobooks: true }
     }
     fn any(&self) -> bool {
-        self.libraries || self.movies || self.series || self.artists
+        self.libraries || self.movies || self.series || self.artists || self.audiobooks
     }
     fn mark(&mut self, e: ChangeEntity) {
         match e {
@@ -105,7 +108,7 @@ impl Stale {
             ChangeEntity::Artist | ChangeEntity::Album | ChangeEntity::Track => self.artists = true,
             ChangeEntity::Library | ChangeEntity::RootFolder => self.libraries = true,
             // Books aren't in Playfish yet.
-            ChangeEntity::Author | ChangeEntity::Book => {}
+            ChangeEntity::Author | ChangeEntity::Book => self.audiobooks = true,
         }
     }
 }
@@ -138,22 +141,25 @@ async fn update(state: &AppState) -> anyhow::Result<()> {
     }
     let mut snap = (*old).clone();
     if stale.any() {
-        let (libraries, movies, series, artists) = tokio::try_join!(
+        let (libraries, movies, series, artists, audiobooks) = tokio::try_join!(
             async { if stale.libraries { client.libraries().await.map(Some) } else { Ok(None) } },
             async { if stale.movies { client.movies().await.map(Some) } else { Ok(None) } },
             async { if stale.series { client.series().await.map(Some) } else { Ok(None) } },
             async { if stale.artists { client.artists().await.map(Some) } else { Ok(None) } },
+            async { if stale.audiobooks { client.books("audiobook").await.map(Some) } else { Ok(None) } },
         )?;
         snap.libraries = libraries.unwrap_or(snap.libraries);
         snap.movies = movies.unwrap_or(snap.movies);
         snap.series = series.unwrap_or(snap.series);
         snap.artists = artists.unwrap_or(snap.artists);
+        snap.audiobooks = audiobooks.unwrap_or(snap.audiobooks);
         tracing::info!(
-            "library updated: {} libraries, {} movies, {} series, {} artists",
+            "library updated: {} libraries, {} movies, {} series, {} artists, {} audiobooks",
             snap.libraries.len(),
             snap.movies.len(),
             snap.series.len(),
-            snap.artists.len()
+            snap.artists.len(),
+            snap.audiobooks.len()
         );
     }
     snap.seq = seq;
@@ -169,7 +175,7 @@ async fn load_local(state: &AppState, local: &crate::local::Local) -> anyhow::Re
     let old = state.library.read().await.clone();
     let changed =
         old.movies.len() != movies.len() || old.series.len() != series.len() || old.artists.len() != artists.len() || old.libraries.len() != libraries.len();
-    let snap = Snapshot { libraries, movies, series, artists, seq: Some(old.seq.unwrap_or(0) + 1), updated_at: Some(crate::db::now()), error: None };
+    let snap = Snapshot { libraries, movies, series, artists, audiobooks: Vec::new(), seq: Some(old.seq.unwrap_or(0) + 1), updated_at: Some(crate::db::now()), error: None };
     if changed {
         tracing::info!(
             "library loaded: {} libraries, {} movies, {} series, {} artists",
@@ -192,7 +198,7 @@ mod tests {
         let mut s = Stale::default();
         assert!(!s.any());
         s.mark(ChangeEntity::Book);
-        assert!(!s.any(), "books aren't shown yet");
+        assert!(s.audiobooks && !s.artists);
         s.mark(ChangeEntity::Episode);
         assert!(s.series && !s.movies);
         s.mark(ChangeEntity::Track);

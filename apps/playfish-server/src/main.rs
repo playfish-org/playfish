@@ -12,6 +12,7 @@
 mod access;
 mod accounts;
 mod admin;
+mod audiobooks;
 mod analysis;
 mod api;
 mod blofish_api;

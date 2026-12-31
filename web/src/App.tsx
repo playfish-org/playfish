@@ -16,6 +16,7 @@ import LibraryPage from "./LibraryPage";
 import MoviePage from "./MoviePage";
 import SeriesPage from "./SeriesPage";
 import { AlbumPage, ArtistPage } from "./MusicPages";
+import { AudiobookPage, AudiobookSeriesPage } from "./AudiobookPage";
 import Player from "./Player";
 import PreferencesPage from "./PreferencesPage";
 import { PlaylistPage, PlaylistsPage, WatchlistPage } from "./ListsPages";
@@ -70,6 +71,8 @@ export default function App() {
         <Route path="/series/:id" element={<SeriesPage />} />
         <Route path="/artist/:id" element={<ArtistPage />} />
         <Route path="/album/:id" element={<AlbumPage />} />
+        <Route path="/audiobook/:id" element={<AudiobookPage />} />
+        <Route path="/audiobooks/series/:name" element={<AudiobookSeriesPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
         {s.user.main && <Route path="/profiles" element={<ProfilesPage />} />}
         <Route path="/watchlist" element={<WatchlistPage />} />
@@ -107,7 +110,7 @@ const BLOFISH_ADMIN: { to: string; label: string; icon: ReactNode; at: RegExp }[
   { to: "/blofish/system", label: "Services", icon: Icons.system, at: /^\/blofish\/system(\/|$)/ },
 ];
 
-const KIND_ICON: Record<string, ReactNode> = { movie: Icons.movies, tv: Icons.tv, music: Icons.music };
+const KIND_ICON: Record<string, ReactNode> = { movie: Icons.movies, tv: Icons.tv, music: Icons.music, audiobook: Icons.headphones };
 
 function Layout({ user, blofish }: { user: User; blofish: boolean }) {
   const [open, setOpen] = useState(false);
@@ -116,10 +119,11 @@ function Layout({ user, blofish }: { user: User; blofish: boolean }) {
   const location = useLocation();
   // Asked again every few seconds while empty (Playfish may still be loading the library).
   const libraries = useQuery({ queryKey: ["libraries"], queryFn: api.libraries, refetchInterval: (q) => (q.state.data?.length ? false : 3000) });
-  const shown = (libraries.data ?? []).filter((l) => playable(l.kind));
-  // Books and audiobooks (Playfish doesn't play them): Blofish's pages for them, for its admins.
-  const books =
-    blofish && user.role === "admin" ? (libraries.data ?? []).filter((l) => (l.kind === "book" || l.kind === "audiobook") && (l.root_folders.length > 0 || l.is_default)) : [];
+  // (A library with no folder yet has nothing in it, so it isn't in the menu until it has one.)
+  const withFolders = (libraries.data ?? []).filter((l) => l.root_folders.length > 0);
+  const shown = withFolders.filter((l) => playable(l.kind));
+  // Books (Playfish doesn't read them): Blofish's pages for them, for its admins.
+  const books = blofish && user.role === "admin" ? withFolders.filter((l) => l.kind === "book") : [];
   const signOut = async () => {
     await api.logout();
     qc.clear();
@@ -176,7 +180,7 @@ function Layout({ user, blofish }: { user: User; blofish: boolean }) {
             ))}
             {books.map((l) => (
               <NavLink key={l.id} to={`/blofish/library/${l.slug}`} className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
-                {(Icons as Record<string, ReactNode>)[l.icon] ?? (l.kind === "audiobook" ? Icons.headphones : Icons.book)}
+                {(Icons as Record<string, ReactNode>)[l.icon] ?? Icons.book}
                 <span>{l.name}</span>
               </NavLink>
             ))}

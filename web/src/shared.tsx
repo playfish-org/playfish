@@ -6,9 +6,10 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import type { Artist, Movie, Series } from "@libfish/web/api/types";
+import type { Artist, BookEntry, Movie, Series } from "@libfish/web/api/types";
 import { Poster } from "@libfish/web/components/ui";
 import { img } from "@libfish/web/lib/images";
+import { titleSort } from "@libfish/web/lib/listView";
 import { api, type Access, type PlayKind, type Progress } from "./api";
 
 export const STATUS_KEY = ["status"];
@@ -43,7 +44,7 @@ export const LEVELS: [Access["max_level"], string, string][] = [
 ];
 
 /** Library kinds Playfish can play so far. */
-export const playable = (kind: string) => kind === "movie" || kind === "tv" || kind === "music";
+export const playable = (kind: string) => kind === "movie" || kind === "tv" || kind === "music" || kind === "audiobook";
 
 /** Playfish's mark: a play triangle with a fish's tail. */
 export function PlayfishMark({ size = 30 }: { size?: number }) {
@@ -168,6 +169,95 @@ export function SeriesCard({ s, watched, feature }: { s: Series; watched?: numbe
         <div className="media-card-sub">
           <span className="muted small">
             {s.year ?? ""} · {s.episode_file_count} episode{s.episode_file_count === 1 ? "" : "s"}
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+/** How long, in words: "3 h 12 min", "45 min". */
+export function length(seconds: number): string {
+  const m = Math.max(0, Math.round(seconds / 60));
+  const h = Math.floor(m / 60);
+  return h ? `${h} h ${m % 60} min` : `${m} min`;
+}
+
+/** An audiobook's cover; under it, its author and how far someone has got (or its place in its series). */
+export function AudiobookCard({ b, p, feature }: { b: BookEntry; p?: Progress; feature?: string }) {
+  const where = p?.watched ? "Finished" : p && p.duration > 0 ? `${length(p.duration - p.position)} left` : b.series ? `${b.series}${b.series_position ? ` #${b.series_position}` : ""}` : (b.year ?? "");
+  return (
+    <Link to={`/audiobook/${b.id}`} className="media-card" data-feature={feature}>
+      <div className="media-card-poster">
+        <Poster url={b.cover_url} title={b.title} kind="audiobook" className="poster-square" />
+        <WatchedTick p={p} />
+        <ProgressBar p={p} />
+      </div>
+      <div className="media-card-meta">
+        <div className="media-card-title" title={b.title}>
+          {b.title}
+        </div>
+        <div className="media-card-sub pf-book-sub">
+          <span className="small">{b.author_name}</span>
+          <span className="muted small">{where}</span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+/** A book's place in its series, to sort by: "dune 0002 title" ("2.5" stays 0002.5). */
+export function seriesOrder(b: BookEntry): string | null {
+  if (!b.series) return null;
+  const pos = b.series_position?.trim() ?? "";
+  const n = /^(\d+)(.*)$/.exec(pos);
+  return `${b.series.toLowerCase()} ${n ? n[1].padStart(4, "0") + n[2] : pos || "9999"} ${titleSort(b.title)}`;
+}
+
+/** Where a series of audiobooks opens. */
+export const audiobookSeriesPath = (series: string) => `/audiobooks/series/${encodeURIComponent(series)}`;
+
+/** The authors of some books, by how many each wrote: "Ann Ames", "Ann Ames & Zed Zulu", "Ann Ames & others". */
+export function authorsOf(books: BookEntry[]): string {
+  const n = new Map<string, number>();
+  for (const b of books) n.set(b.author_name, (n.get(b.author_name) ?? 0) + 1);
+  const names = [...n.entries()].sort((a, b) => b[1] - a[1]).map(([a]) => a);
+  return names.length > 2 ? `${names[0]} & others` : names.join(" & ");
+}
+
+/**
+ * A series of audiobooks as one card (books in series order): the first book's cover, how many
+ * books, and how many are left once someone has started.
+ */
+export function AudiobookSeriesCard({ series, books, progress }: { series: string; books: BookEntry[]; progress: Map<string, Progress> }) {
+  const ps = books.map((b) => progressOf(progress, "audiobook", b.id));
+  const finished = ps.filter((p) => p?.watched).length;
+  const started = ps.some((p) => p);
+  const left = books.length - finished;
+  return (
+    <Link to={audiobookSeriesPath(series)} className="media-card pf-book-series">
+      <div className="media-card-poster">
+        <Poster url={books[0].cover_url} title={series} kind="audiobook" className="poster-square" />
+        {started && left === 0 ? (
+          <span className="pf-watched" title="All finished" aria-label="All finished">
+            ✓
+          </span>
+        ) : (
+          started && (
+            <span className="pf-count" title={`${left} book${left === 1 ? "" : "s"} left to listen to`}>
+              {left}
+            </span>
+          )
+        )}
+      </div>
+      <div className="media-card-meta">
+        <div className="media-card-title" title={series}>
+          {series}
+        </div>
+        <div className="media-card-sub pf-book-sub">
+          <span className="small">{authorsOf(books)}</span>
+          <span className="muted small">
+            {books.length} books{started && finished > 0 && left > 0 ? ` · ${finished} finished` : ""}
           </span>
         </div>
       </div>

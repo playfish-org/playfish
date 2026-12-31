@@ -69,6 +69,20 @@
 .pf-audio-now strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-audio-bar audio { flex: 1; min-width: 0; }
 
+/* Audiobooks: the card's author and place, the page's chapters and the player bar for long listening. */
+.pf-book-sub { display: grid; gap: 1px; }
+.pf-book-sub > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-book-where { margin-top: 10px; }
+.pf-book-bar { flex-wrap: wrap; gap: 10px 16px; }
+.pf-book-bar audio { display: none; }
+.pf-book-controls { display: flex; align-items: center; gap: 4px; }
+.pf-book-controls .icon-btn { min-width: 40px; font-variant-numeric: tabular-nums; font-size: 0.85rem; }
+.pf-book-controls .pf-book-play { min-width: 48px; height: 48px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1rem; }
+.pf-book-time { flex: 1 1 220px; display: grid; gap: 4px; min-width: 0; }
+.pf-book-seek { height: 6px; border-radius: 3px; background: rgb(255 255 255 / 0.12); cursor: pointer; overflow: hidden; }
+.pf-book-seek > div { height: 100%; background: var(--accent); }
+.pf-book-opt { min-width: 64px; font-variant-numeric: tabular-nums; }
+
 /* The player */
 .pf-player { position: fixed; inset: 0; background: #000; color: #fff; display: grid; place-items: center; z-index: 50; }
 /* (Capped at the screen: in the grid, height: 100% is the video's own height, so a portrait clip
@@ -260,7 +274,8 @@
   background: rgb(16 22 28 / 0.85); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
 }
 .pf-skip:hover { background: #fff; color: #000; }
-.pf-trailer { width: 100%; max-width: 960px; aspect-ratio: 16 / 9; background: #000; border: 0; display: block; margin: 0 auto; border-radius: 8px; }
+/* (As wide as fits, and short enough to fit too, controls and all: a TV is only 540 px tall.) */
+.pf-trailer { width: min(100%, calc((100dvh - 150px) * 16 / 9)); max-width: 960px; aspect-ratio: 16 / 9; background: #000; border: 0; display: block; margin: 0 auto; border-radius: 8px; }
 
 /* ------------------------------------------------------------------ TV layout (html.tv) */
 /* The TV layout and the remote's focus both apps share are libfish's (remote.css): here, what only
@@ -454,3 +469,8 @@ html.tv .pf-download-poster { width: 84px; }
 .pf-tmdb { margin-top: 28px; padding-bottom: 32px; }
 html.tv .pf-tmdb { padding: 0; max-width: none; position: relative; z-index: 1; }
 html.tv .pf-tmdb .dd-links { display: none; }
+
+/* A series of audiobooks: its books under the facts. */
+.pf-series-books {
+  margin-top: 1.4rem;
+}

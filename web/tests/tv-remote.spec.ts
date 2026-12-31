@@ -1097,6 +1097,152 @@ test("a film's page: TMDB's crew, facts and cast; recommendations open Playfish'
   expect(down[down.length - 1]).toContain("Also Similar");
 });
 
+/** An audiobook from Blofish (GET /audiobooks): in the library with root folder 3. */
+const audiobook = (id: number, title: string, author: [string, string], series: [string, string] | null = null) => ({
+  id, author_id: author[0].length, key: `B${id}`, title, subtitle: "", series: series?.[0] ?? null, series_position: series?.[1] ?? null, release_date: "2020-01-01", year: 2020,
+  cover_url: null, overview: `About ${title}.`, narrators: ["Nia Reed"], runtime_min: 120, monitored: true, status: "downloaded", file_path: `/data/Audiobooks/${title}`,
+  file_size: 1, file_count: 2, quality: null, author_name: author[0], author_sort_name: author[1], root_folder_id: 3,
+});
+const books = [
+  audiobook(1, "Zebra Tales", ["Ann Ames", "Ames, Ann"]),
+  audiobook(2, "Alpha Start", ["Zed Zulu", "Zulu, Zed"], ["Saga", "2"]),
+  audiobook(3, "Middle Way", ["Zed Zulu", "Zulu, Zed"], ["Saga", "1"]),
+  audiobook(4, "Beta", ["Ann Ames", "Ames, Ann"], ["Other", "10"]),
+];
+const withAudiobooks = [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv"), library(3, "Audiobooks", "audiobooks", "audiobook")];
+
+/** A WAV of silence, `seconds` long (8 kHz, 16-bit mono). */
+function silence(seconds: number): Buffer {
+  const data = 8000 * 2 * seconds;
+  const b = Buffer.alloc(44 + data);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + data, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(data, 40);
+  return b;
+}
+
+test("Audiobooks: by author (each one's series in order), by title or by series; how much is left of each", async ({ page }) => {
+  await serve(page, {
+    api: {
+      "GET /libraries": withAudiobooks, "GET /audiobooks": books,
+      "GET /progress/all": [{ kind: "audiobook", item_id: 2, position: 3600, duration: 7200, watched: false, title: "Alpha Start", subtitle: "Zed Zulu", poster_url: null, series_id: null, updated_at: "2026-03-01T00:00:00Z" }],
+    },
+  });
+  await page.goto("/library/audiobooks");
+  const titles = page.locator(".media-card .media-card-title");
+  await expect(titles).toHaveText(["Beta", "Zebra Tales", "Middle Way", "Alpha Start"]);
+  await expect(page.locator(".media-card", { hasText: "Alpha Start" })).toContainText("1 h 0 min left");
+  await expect(page.locator(".media-card", { hasText: "Middle Way" })).toContainText("Saga #1");
+  const sortBy = async (label: string) => {
+    await page.getByRole("button", { name: /^By / }).click();
+    await page.locator(".lv-item", { hasText: label }).first().click();
+  };
+  await sortBy("Title");
+  await expect(titles).toHaveText(["Alpha Start", "Beta", "Middle Way", "Zebra Tales"]);
+  await sortBy("Series");
+  await expect(titles).toHaveText(["Beta", "Middle Way", "Alpha Start", "Zebra Tales"]);
+  // The menu: Audiobooks is Playfish's own page now.
+  await expect(page.locator(".pf-libs a.nav-link", { hasText: "Audiobooks" })).toHaveAttribute("href", "/library/audiobooks");
+});
+
+test("Audiobooks: Group series shows each series as one card (remembered), which opens its books in order", async ({ page }) => {
+  await serve(page, {
+    api: {
+      "GET /libraries": withAudiobooks, "GET /audiobooks": books,
+      "GET /progress/all": [{ kind: "audiobook", item_id: 2, position: 3600, duration: 7200, watched: false, title: "Alpha Start", subtitle: "Zed Zulu", poster_url: null, series_id: null, updated_at: "2026-03-01T00:00:00Z" }],
+    },
+  });
+  await page.goto("/library/audiobooks");
+  const titles = page.locator(".poster-grid .media-card .media-card-title");
+  const group = page.getByRole("checkbox", { name: "Group series" });
+  await expect(group).not.toBeChecked();
+  await group.check();
+  // (A series of one book stays a book.)
+  await expect(titles).toHaveText(["Beta", "Zebra Tales", "Saga"]);
+  const saga = page.locator(".media-card", { hasText: "Saga" });
+  await expect(saga).toContainText("Zed Zulu");
+  await expect(saga).toContainText("2 books");
+  await expect(saga.locator(".pf-count")).toHaveText("2");
+  await page.reload();
+  await expect(group).toBeChecked();
+  await expect(titles).toHaveText(["Beta", "Zebra Tales", "Saga"]);
+  await page.getByRole("button", { name: /^By / }).click();
+  await page.locator(".lv-item", { hasText: "Title" }).first().click();
+  await expect(titles).toHaveText(["Beta", "Saga", "Zebra Tales"]);
+  await saga.click();
+  await expect(page).toHaveURL(/\/audiobooks\/series\/Saga$/);
+  await expect(titles).toHaveText(["Middle Way", "Alpha Start"]);
+  await expect(page.getByRole("link", { name: "Continue: Alpha Start" })).toHaveAttribute("href", "/audiobook/2");
+  await page.goBack();
+  await group.uncheck();
+  await expect(titles).toHaveCount(4);
+});
+
+test("an audiobook: Resume plays on from where they left off (in the right file), and the place is saved", async ({ page }) => {
+  const detail = { ...books[1], parts: [{ title: "Part 1", duration: 10 }, { title: "Part 2", duration: 10 }], chapters: [{ title: "Part 1", start: 0 }, { title: "Part 2", start: 10 }], duration: 20 };
+  await serve(page, {
+    api: {
+      "GET /libraries": withAudiobooks, "GET /audiobooks": books, "GET /audiobooks/2": detail,
+      "GET /progress/audiobook/2": { kind: "audiobook", item_id: 2, position: 14, duration: 20, watched: false, title: "Alpha Start", subtitle: "Zed Zulu", poster_url: null, series_id: null, updated_at: "2026-03-01T00:00:00Z" },
+    },
+  });
+  const saved: { position: number; paused: boolean }[] = [];
+  await page.route((url) => url.pathname.startsWith("/api/stream/audiobook/") || url.pathname === "/api/progress/audiobook/2", (route) => {
+    const req = route.request();
+    if (req.method() === "PUT") {
+      saved.push(req.postDataJSON());
+      return route.fulfill({ json: { stopped: null } });
+    }
+    if (!req.url().includes("/stream/")) return route.fallback();
+    return route.fulfill({ contentType: "audio/wav", body: silence(10) });
+  });
+  await page.goto("/audiobook/2");
+  await expect(page.locator(".pf-book-where")).toContainText("Part 2");
+  await page.getByRole("button", { name: /Resume/ }).click();
+  // The second file, 4 seconds into it.
+  const player = page.locator(".pf-book-bar audio");
+  await expect(player).toHaveAttribute("src", "/api/stream/audiobook/2/1");
+  await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThanOrEqual(4);
+  await expect(page.locator(".pf-chapters li.playing")).toContainText("Part 2");
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect.poll(() => saved.at(-1)?.paused).toBe(true);
+  expect(saved.at(-1)!.position).toBeGreaterThanOrEqual(14);
+  // Back 30 seconds goes to the start of the book: the first file.
+  await page.getByRole("button", { name: "Back 30 seconds" }).click();
+  await expect(player).toHaveAttribute("src", "/api/stream/audiobook/2/0");
+});
+
+test("the menu leaves out libraries that have no folder yet", async ({ page }) => {
+  const none = (l: ReturnType<typeof library>) => ({ ...l, root_folders: [] });
+  await serve(page, {
+    blofish: true,
+    api: {
+      "GET /libraries": [
+        library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv"), none(library(3, "Music", "music", "music")),
+        { ...none(library(4, "Books", "books", "book")), is_default: true }, library(5, "Audiobooks", "audiobooks", "audiobook"),
+      ],
+    },
+  });
+  await page.goto("/");
+  await expect(page.locator(".pf-libs a.nav-link")).toHaveText(["Movies", "Series", "Audiobooks"]);
+});
+
+test("a film's trailer plays above the rest of the page", async ({ page }) => {
+  await serve(page, { blofish: true, api: { "GET /movies/1/tmdb": tmdbDetail(), "GET /trailer/movie/1": { local: "/trailer.mp4", youtube: null, name: null } } });
+  await page.goto("/movie/1");
+  await page.locator(".pf-tmdb .dd-crew").waitFor();
+  await page.getByRole("button", { name: /Trailer/ }).click();
+  const video = page.locator(".modal video.pf-trailer");
+  await video.waitFor();
+  // What's on screen at the middle of the trailer and at its bottom corners is the trailer's dialog, not the page below it.
+  const box = (await video.boundingBox())!;
+  // (All of it on the screen, its controls too.)
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  for (const [x, y] of [[0.5, 0.5], [0.05, 0.95], [0.95, 0.95]]) {
+    const inside = await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest(".modal"), [box.x + box.width * x, box.y + box.height * y]);
+    expect(inside, `at ${x}, ${y}`).toBe(true);
+  }
+});
+
 test("a film's page for someone without Discover: only the suggestions in the library", async ({ page }) => {
   await serve(page, { blofish: true, who: { role: "user", explore: false, downloads: false }, api: { "GET /movies/1/tmdb": tmdbDetail() } });
   await page.goto("/movie/1");
@@ -1215,17 +1361,19 @@ test("Admin → Users: a library kept to some people is off for others, and swit
 
 test("a library for Blofish's admins: its buttons above the titles, Manage in Blofish on a title, books in the menu", async ({ page }) => {
   const audiobooks = { ...library(9, "Audiobooks", "audiobooks", "audiobook"), icon: "headphones" };
+  const ebooks = { ...library(10, "Books", "books", "book"), icon: "book" };
   await serve(page, { blofish: true, blofishApi: { "GET /system/status": { tasks: [] }, "GET /library/duplicates": [] } });
   await page.route((url) => url.pathname === "/api/libraries", (route) =>
-    route.fulfill({ json: [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv"), audiobooks] }),
+    route.fulfill({ json: [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv"), audiobooks, ebooks] }),
   );
   await page.goto("/library/movies");
   const header = page.locator(".page-header");
   await expect(header.getByRole("button", { name: "Scan folders" })).toBeVisible();
   await expect(header.getByRole("button", { name: "Rename files" })).toBeVisible();
   await expect(header.getByRole("link", { name: "Add movie" })).toHaveAttribute("href", "/blofish/library/movies/add");
-  // Books and audiobooks (Playfish doesn't play them): in the menu, to Blofish's page for them.
-  await expect(page.locator(".sidebar a[href='/blofish/library/audiobooks']")).toHaveCount(1);
+  // Books (Playfish doesn't read them): in the menu, to Blofish's page for them; audiobooks are Playfish's own.
+  await expect(page.locator(".sidebar a[href='/blofish/library/books']")).toHaveCount(1);
+  await expect(page.locator(".sidebar a[href='/library/audiobooks']")).toHaveCount(1);
   // A title: its page in Blofish.
   await page.goto("/movie/3");
   await expect(page.getByRole("link", { name: "Manage in Blofish" })).toHaveAttribute("href", "/blofish/movies/3");
@@ -1235,12 +1383,13 @@ test("a library for Blofish's admins: its buttons above the titles, Manage in Bl
   const anna = { user_id: 2, username: "anna", role: "user" as const, account_id: 2, account_name: "anna", account_role: "user" as const, explore: true, downloads: true };
   await serve(page, { blofish: true, who: anna });
   await page.route((url) => url.pathname === "/api/libraries", (route) =>
-    route.fulfill({ json: [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv"), audiobooks] }),
+    route.fulfill({ json: [library(1, "Movies", "movies", "movie"), library(2, "Series", "series", "tv"), audiobooks, ebooks] }),
   );
   await page.goto("/library/movies");
   await page.locator(".media-card").first().waitFor();
   await expect(page.getByRole("button", { name: "Scan folders" })).toHaveCount(0);
-  await expect(page.locator(".sidebar a[href='/blofish/library/audiobooks']")).toHaveCount(0);
+  await expect(page.locator(".sidebar a[href='/blofish/library/books']")).toHaveCount(0);
+  await expect(page.locator(".sidebar a[href='/library/audiobooks']")).toHaveCount(1);
   await page.goto("/movie/3");
   await page.getByRole("link", { name: /Play/ }).first().waitFor();
   await expect(page.getByRole("link", { name: "Manage in Blofish" })).toHaveCount(0);

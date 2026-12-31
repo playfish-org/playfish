@@ -198,6 +198,10 @@ impl<'a> View<'a> {
     pub fn artist_ok(&self, snap: &Snapshot, id: i64) -> bool {
         snap.artists.iter().find(|a| a.id == id).is_some_and(|a| self.folder_ok(a.root_folder_id))
     }
+    /// An audiobook (books have no age ratings: their library decides).
+    pub fn audiobook_ok(&self, book: &libfish_model::BookEntry) -> bool {
+        self.folder_ok(book.root_folder_id)
+    }
 }
 
 #[cfg(test)]

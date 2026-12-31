@@ -67,6 +67,7 @@ pub fn router() -> Router<AppState> {
         .route("/progress/all", get(all_progress))
         .route("/progress/{kind}/{id}", put(save_progress).get(progress))
         .merge(crate::lists::routes())
+        .merge(crate::audiobooks::routes())
         .merge(crate::admin::routes())
         .merge(crate::local::admin::routes())
         .merge(crate::profiles::routes())
@@ -462,6 +463,15 @@ impl Guard {
     pub fn artist(&self, id: i64) -> AppResult<()> {
         Self::check(self.access.unlimited() || self.view().artist_ok(&self.snap, id))
     }
+    /// The audiobooks they may listen to.
+    pub fn audiobooks(&self) -> Vec<libfish_model::BookEntry> {
+        let v = self.view();
+        self.snap.audiobooks.iter().filter(|b| self.access.unlimited() || v.audiobook_ok(b)).cloned().collect()
+    }
+    /// An audiobook they may listen to.
+    pub fn audiobook(&self, id: i64) -> AppResult<libfish_model::BookEntry> {
+        self.audiobooks().into_iter().find(|b| b.book.id == id).ok_or(AppError::NotFound)
+    }
 
     /// Whether a root folder's library isn't one kept off the Home screen.
     fn folder_on_home(&self, off_home: &std::collections::HashSet<i64>, root_folder_id: i64) -> bool {
@@ -589,7 +599,7 @@ async fn local_picture(s: &AppState, path: &std::path::Path, w: u32) -> AppResul
 }
 
 /// A picture Blofish serves (`path` under its /api), passed on.
-async fn blofish_picture(s: &AppState, path: &str) -> AppResult<Response> {
+pub async fn blofish_picture(s: &AppState, path: &str) -> AppResult<Response> {
     let r = s.blofish().await.ok_or(AppError::NotFound)?.get_raw(path).await?;
     if !r.status().is_success() {
         return Err(AppError::NotFound);
@@ -1222,7 +1232,7 @@ async fn test_gpus(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> Ap
 
 // ------------------------------------------------------------------ where people are
 
-const KINDS: &[&str] = &["movie", "episode", "track"];
+const KINDS: &[&str] = &["movie", "episode", "track", "audiobook"];
 /// Past this share of the length, it counts as watched.
 const WATCHED_AT: f64 = 0.92;
 
@@ -1293,7 +1303,7 @@ async fn save_progress(
     .bind(db::now())
     .execute(&s.db)
     .await?;
-    let stopped = if kind == "track" {
+    let stopped = if kind == "track" || kind == "audiobook" {
         None
     } else {
         s.playing.report(u.user_id, &u.username, &kind, id, b.position, b.duration, b.paused, &b.title, &b.subtitle, b.poster_url.as_deref())

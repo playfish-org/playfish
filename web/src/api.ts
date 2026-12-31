@@ -4,7 +4,7 @@
 //
 // Client for Playfish's own server API, with the types it sends and receives.
 
-import type { AlbumDetail, Artist, ArtistDetail, DiscoverDetail, Episode, Library, Movie, Series, SeriesDetail } from "@libfish/web/api/types";
+import type { AlbumDetail, Artist, ArtistDetail, BookEntry, DiscoverDetail, Episode, Library, Movie, Series, SeriesDetail } from "@libfish/web/api/types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -56,7 +56,7 @@ export interface Status {
   library_error: string | null;
   needs_profile: boolean;   // signed in, but "Who's watching?" first
 }
-export type PlayKind = "movie" | "episode" | "track";
+export type PlayKind = "movie" | "episode" | "track" | "audiobook";
 /** Blofish's library, or Playfish's own folders. */
 export type LibrarySource = "blofish" | "local";
 /** A library of Playfish's own: a name, a kind and media folders on the server. */
@@ -78,6 +78,8 @@ export interface Progress {
   kind: PlayKind; item_id: number; position: number; duration: number; watched: boolean;
   title: string; subtitle: string; poster_url: string | null; series_id: number | null; updated_at: string;
 }
+/** An audiobook to listen to: its files one after another, and its chapters in book time (seconds). */
+export interface AudiobookDetail extends BookEntry { parts: { title: string; duration: number }[]; chapters: { title: string; start: number }[]; duration: number }
 export interface SaveProgress { position: number; duration: number; paused?: boolean; title?: string; subtitle?: string; poster_url?: string | null; series_id?: number | null }
 
 /** What the browser can decode, for Playfish to decide what to convert. */
@@ -196,6 +198,8 @@ export const api = {
   episode: (id: number) => get<Episode>(`/episodes/${id}`),
   artist: (id: number) => get<ArtistDetail>(`/artists/${id}`),
   album: (id: number) => get<AlbumDetail>(`/albums/${id}`),
+  audiobooks: () => get<BookEntry[]>("/audiobooks"),
+  audiobook: (id: number) => get<AudiobookDetail>(`/audiobooks/${id}`),
   gpu: () => get<GpuSettings>("/settings/gpu"),
   setGpu: (mode: GpuMode, device: string | null) => request<GpuSettings>("PUT", "/settings/gpu", { mode, device }),
   testGpus: () => request<GpuSettings>("POST", "/settings/gpu/test"),
@@ -267,4 +271,5 @@ export const streamUrl = {
   movie: (id: number) => `/api/stream/movie/${id}`,
   episode: (id: number) => `/api/stream/episode/${id}`,
   track: (album: number, track: number) => `/api/stream/track/${album}/${track}`,
+  audiobook: (id: number, part: number) => `/api/stream/audiobook/${id}/${part}`,
 };
