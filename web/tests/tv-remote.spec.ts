@@ -1809,6 +1809,17 @@ test("Recordings: to come and made; Play on a made one plays it in the player", 
   await page.waitForURL(/\/play\/recording\/7$/);
 });
 
+test("Recordings: one being made into its file shows as finishing, with nothing to stop", async ({ page }) => {
+  const now = Math.floor(Date.now() / 1000);
+  const rec = { id: 9, channel_id: "pluto-2", channel_name: "Channel 2", start: now - 1900, end: now - 100, title: "Just Ended", episode: null, summary: "", status: "finishing", size: null, error: null };
+  await liveServer(page, { recordings: [rec] });
+  await page.goto("/live/recordings");
+  const row = page.locator(".pf-rec", { hasText: "Just Ended" });
+  await expect(row).toContainText("Finishing");
+  await expect(row.getByRole("button", { name: /Stop/ })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: /Play/ })).toHaveCount(0);
+});
+
 test("Live TV: one press of Right reaches the programme at the next half hour (not the hour after)", async ({ page }) => {
   await liveServer(page);
   await page.goto("/live");

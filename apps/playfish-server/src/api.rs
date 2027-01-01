@@ -69,6 +69,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::lists::routes())
         .merge(crate::audiobooks::routes())
         .merge(crate::livetv::routes())
+        .merge(crate::live_stream::routes())
         .merge(crate::recordings::routes())
         .merge(crate::admin::routes())
         .merge(crate::local::admin::routes())

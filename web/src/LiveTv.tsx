@@ -312,7 +312,7 @@ export function LiveGuide() {
   const marks = useMemo(() => {
     const m = new Map<string, "remind" | "record">();
     for (const r of reminders.data ?? []) m.set(`${r.channel_id}|${r.start}`, "remind");
-    for (const r of recordings.data ?? []) if (r.status === "scheduled" || r.status === "recording") m.set(`${r.channel_id}|${r.start}`, "record");
+    for (const r of recordings.data ?? []) if (r.status === "scheduled" || r.status === "recording" || r.status === "finishing") m.set(`${r.channel_id}|${r.start}`, "record");
     return m;
   }, [reminders.data, recordings.data]);
   // (Closed, the focus goes back to where it was: the channel.)
@@ -626,12 +626,10 @@ export function LivePlayer() {
     return () => window.clearInterval(i);
   }, []);
 
-  // A channel's stream changes as it goes (an ad break can be another picture size, another sound),
-  // and a TV's decoder doesn't always follow: the picture stops (its placeholder shows), or the
-  // sound, or the player can't take the stream any more. A quick reset of hls.js mends it sometimes;
-  // a fresh start mends it when that doesn't: a new video element and a new hls.js, as changing
-  // channel and back does (the old element's pipeline on a TV can stay broken). It gives up after
-  // five fresh starts that didn't play; twenty seconds of playing well count them from nought again.
+  // Playfish's stream is one steady format, whatever the channel sends (the server sees to that),
+  // so the player only has to notice the stream stopping: stalled ten seconds, or an error hls.js
+  // can't get past. Then it starts afresh (a new video element and a new hls.js), and gives up
+  // after five fresh starts that didn't play; twenty seconds of playing count them from nought again.
   const [generation, setGeneration] = useState(0);
   const starts = useRef(0);
   const lastReset = useRef(0);
@@ -654,18 +652,22 @@ export function LivePlayer() {
     let live = true;
     let destroy = () => undefined as void;
     let watchdog = 0;
-    const again = (why: string, wait = 0) => {
+    const again = (why: string, wait = 0, expected = false) => {
       if (!live) return;
       live = false;
-      starts.current++;
+      // (Not a failure, a new stream: it doesn't count towards giving up.)
+      if (!expected) starts.current++;
       if (starts.current > 5) {
         setError("This channel isn't playing right now.");
         return;
       }
       console.warn(`live: ${why}: starting the stream afresh (${starts.current})`);
-      window.setTimeout(() => setGeneration((g) => g + 1), wait * starts.current);
+      // (Not at once: the old video's decoder is let go first. A TV has only a few, and making new
+      // ones faster than it frees the old ran it out of them: nothing played until it was restarted.)
+      window.setTimeout(() => setGeneration((g) => g + 1), Math.max(wait, 1500) * Math.max(starts.current, 1));
     };
-    void import("hls.js").then(({ default: Hls }) => {
+    // (A moment first: channels gone through quickly, Up held down, aren't each started on the server.)
+    const settle = window.setTimeout(() => void import("hls.js").then(({ default: Hls }) => {
       if (!live) return;
       // (Opened straight on a channel, or started afresh: the channels, or the new video, first.)
       if (!Hls.isSupported()) {
@@ -675,19 +677,29 @@ export function LivePlayer() {
         } else setError("This browser can't play live TV.");
         return;
       }
-      const hls = new Hls({ backBufferLength: 30, maxBufferLength: 30, liveSyncDurationCount: 3 });
-      // One quality, kept: the best up to 1080p. (Stepping between them, as hls.js does by itself,
-      // changes how the sound is coded too, and a TV's decoder loses the sound at the step.)
-      hls.on(Hls.Events.MANIFEST_PARSED, (_e, m) => {
-        const best = m.levels.reduce((b, l, i) => ((l.height || 0) <= 1080 && (b < 0 || (l.bitrate || 0) > (m.levels[b].bitrate || 0)) ? i : b), -1);
-        if (best >= 0) {
-          hls.startLevel = best;
-          hls.currentLevel = best;
-        }
-        void v.play().catch(() => undefined);
+      // (The first playlist can take a while: the server starts the channel's stream for it.)
+      const hls = new Hls({ backBufferLength: 30, maxBufferLength: 30, liveSyncDurationCount: 3, manifestLoadingTimeOut: 30_000 });
+      hls.on(Hls.Events.MANIFEST_PARSED, () => void v.play().catch(() => undefined));
+      // The server's stream for the channel can start again (the server restarted, say): its pieces
+      // are then numbered from nought on a new clock, under a new stream id, and hls.js, matching
+      // them to the old ones, jumps back or gets stuck. A new stream is started afresh here.
+      let stream = "";
+      // (Logged: what hls.js loads and plays, for finding what went wrong when something does.)
+      const name = (u: string) => u.split("/").slice(-2).join("/");
+      hls.on(Hls.Events.LEVEL_LOADED, (_e, d) => {
+        const f = d.details.fragments;
+        console.log(`live: playlist ${f.length ? `${f[0].sn}..${f[f.length - 1].sn} ${name(f[f.length - 1].url)} ${f[0].start.toFixed(1)}-${(f[f.length - 1].start + f[f.length - 1].duration).toFixed(1)} s` : "empty"}, at ${v.currentTime.toFixed(1)}`);
+        const sid = /\/livetv\/s\/([^/]+)\//.exec(d.details.fragments[0]?.url ?? "")?.[1] ?? "";
+        if (stream && sid && sid !== stream) again("the server's stream started again", 0, true);
+        if (sid) stream = sid;
+      });
+      hls.on(Hls.Events.FRAG_LOADED, (_e, d) => console.log(`live: loaded ${d.frag.sn} ${name(d.frag.url)} ${d.frag.start.toFixed(1)} s +${d.frag.duration.toFixed(1)}`));
+      hls.on(Hls.Events.FRAG_BUFFERED, (_e, d) => {
+        const b = v.buffered;
+        console.log(`live: buffered ${d.frag.sn}; at ${v.currentTime.toFixed(1)}, buffer ${b.length ? `${b.start(0).toFixed(1)}-${b.end(b.length - 1).toFixed(1)} (${b.length} ranges)` : "none"}`);
       });
       hls.on(Hls.Events.ERROR, (_e, d) => {
-        if (d.fatal) console.warn(`live: hls ${d.type} ${d.details} (fatal)`);
+        console.warn(`live: hls ${d.type} ${d.details}${d.fatal ? " (fatal)" : ""}${d.frag ? ` piece ${d.frag.sn}` : ""}${d.response ? ` http ${d.response.code}` : ""}, at ${v.currentTime.toFixed(1)}`);
         if (!d.fatal || !live) return;
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR && Date.now() - lastReset.current > 30_000) {
           lastReset.current = Date.now();
@@ -697,33 +709,21 @@ export function LivePlayer() {
       hls.loadSource(url);
       hls.attachMedia(v);
       destroy = () => hls.destroy();
-      // The watchdog, every two seconds: moving on while the picture or the sound has stopped, or not
-      // moving at all while meant to play.
-      let seen = { t: -1, frames: -1, sound: -1, stuckSince: Date.now(), frozenSince: 0, silentSince: 0, smoothSince: Date.now() };
+      // The watchdog, every two seconds: not moving while meant to play (seeking too: hls.js can seek
+      // over and over and get nowhere).
+      let seen = { t: -1, stuckSince: Date.now(), smoothSince: Date.now() };
       watchdog = window.setInterval(() => {
-        if (!live || v.paused || v.seeking) return;
+        if (!live || v.paused) return;
         const now = Date.now();
-        const t = v.currentTime;
-        const frames = v.getVideoPlaybackQuality?.().totalVideoFrames ?? -1;
-        const sound = (v as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount ?? -1;
-        const moving = t > seen.t + 0.5;
-        seen = {
-          t,
-          frames,
-          sound,
-          stuckSince: moving ? now : seen.stuckSince,
-          frozenSince: moving && frames >= 0 && frames === seen.frames ? seen.frozenSince || now : 0,
-          silentSince: moving && sound >= 0 && sound === seen.sound ? seen.silentSince || now : 0,
-          smoothSince: moving ? seen.smoothSince : now,
-        };
-        const why =
-          now - seen.stuckSince > 6000 ? "stalled" : seen.frozenSince && now - seen.frozenSince > 6000 ? "the picture stopped" : seen.silentSince && now - seen.silentSince > 6000 ? "the sound stopped" : null;
-        if (why) again(why);
+        const moving = v.currentTime > seen.t + 0.5;
+        seen = { t: v.currentTime, stuckSince: moving ? now : seen.stuckSince, smoothSince: moving ? seen.smoothSince : now };
+        if (now - seen.stuckSince > 10_000) again("stalled");
         else if (now - seen.smoothSince > 20_000) starts.current = 0;
       }, 2000);
-    });
+    }), 400);
     return () => {
       live = false;
+      window.clearTimeout(settle);
       window.clearInterval(watchdog);
       destroy();
       v.removeAttribute("src");
@@ -923,6 +923,7 @@ function ProgramInfo({ c, p, now, onClose, onWatch }: { c: LiveChannel; p: LiveP
           {reminder && <Badge tone="info">🔔 You'll be reminded when it starts</Badge>}
           {recording?.status === "scheduled" && <Badge tone="warn">● It will be recorded</Badge>}
           {recording?.status === "recording" && <Badge tone="bad">● Recording now</Badge>}
+          {recording?.status === "finishing" && <Badge tone="info">Recorded: finishing it</Badge>}
           {p.summary && <p className="pf-program-summary">{p.summary}</p>}
           {error && <div className="form-error">{error}</div>}
         </div>
@@ -994,6 +995,7 @@ export function LiveReminders() {
 const STATUS: Record<Recording["status"], [string, "info" | "warn" | "bad" | "good"]> = {
   scheduled: ["To be recorded", "info"],
   recording: ["Recording now", "bad"],
+  finishing: ["Finishing", "info"],
   done: ["Recorded", "good"],
   failed: ["Not recorded", "warn"],
 };
@@ -1006,7 +1008,7 @@ export function RecordingsPage() {
     queryKey: RECORDINGS_KEY,
     queryFn: api.recordings,
     // (Asked again while one is being made: it turns into a recording to watch.)
-    refetchInterval: (x) => (x.state.data?.some((r) => r.status === "recording" || r.status === "scheduled") ? 15_000 : false),
+    refetchInterval: (x) => (x.state.data?.some((r) => r.status === "recording" || r.status === "finishing" || r.status === "scheduled") ? 15_000 : false),
   });
   const [busy, setBusy] = useState<number | null>(null);
   const act = async (id: number, f: () => Promise<unknown>) => {
@@ -1021,7 +1023,7 @@ export function RecordingsPage() {
   if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorState error={q.error} retry={() => void q.refetch()} />;
   const all = q.data;
-  const coming = all.filter((r) => r.status === "scheduled" || r.status === "recording").sort((a, b) => a.start - b.start);
+  const coming = all.filter((r) => r.status === "scheduled" || r.status === "recording" || r.status === "finishing").sort((a, b) => a.start - b.start);
   const made = all.filter((r) => r.status === "done" || r.status === "failed");
   const row = (r: Recording) => (
     <li key={r.id} className="pf-rec">

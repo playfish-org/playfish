@@ -20,21 +20,21 @@ use crate::db;
 use crate::error::{AppError, AppResult, bad};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use futures::StreamExt;
-use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 const PLUTO_BOOT: &str = "https://boot.pluto.tv/v4/start";
+/// pluto.tv's own player asks for streams through this (see recording_stream).
+const PLUTO_PLAYOUT: &str = "https://ipv4.pluto.tv/api/tn/video/playout";
 const PLUTO_API: &str = "https://api.pluto.tv/v2/channels";
 const PLEX_EPG: &str = "https://epg.provider.plex.tv";
 const TUBI: &str = "https://tubitv.com";
@@ -58,8 +58,6 @@ pub fn routes() -> Router<AppState> {
         .route("/livetv/guide", get(guide))
         .route("/livetv/favourites/{id}", put(add_favourite).delete(remove_favourite))
         .route("/livetv/play/{id}", get(play))
-        .route("/livetv/hls", get(hls))
-        .route("/livetv/seg", get(seg))
         .route("/admin/livetv", get(get_settings).put(set_settings))
         .route("/admin/livetv/plex", axum::routing::post(plex_link).delete(plex_unlink))
         .route("/admin/livetv/plex/{pin}", get(plex_linked))
@@ -227,13 +225,6 @@ struct Lineup {
     partial: bool,
 }
 
-struct Boot {
-    until: Instant,
-    stitcher: String,
-    params: String,
-    token: String,
-}
-
 struct PlutoGuide {
     at: Instant,
     to: i64,
@@ -247,10 +238,7 @@ type TubiGuide = (Instant, Arc<HashMap<String, Vec<Program>>>);
 /// Live TV's state: what the services said, kept a while.
 pub struct Live {
     http: reqwest::Client,
-    /// Signs the playlist addresses Playfish hands out (new each start).
-    secret: [u8; 32],
     lineup: Mutex<Option<Lineup>>,
-    boot: Mutex<Option<Boot>>,
     pluto_guide: Mutex<Option<PlutoGuide>>,
     plex_guide: std::sync::Mutex<HashMap<(String, String), PlexDay>>,
     tubi_guide: Mutex<Option<TubiGuide>>,
@@ -260,31 +248,15 @@ pub struct Live {
 
 impl Default for Live {
     fn default() -> Self {
-        Live::new(rand::random())
+        Live::new()
     }
-}
-
-/// The secret playlist addresses are signed with: kept, so those handed out before Playfish was
-/// restarted still work after it (a channel playing goes on playing).
-pub async fn secret(db: &sqlx::SqlitePool) -> anyhow::Result<[u8; 32]> {
-    let hex = db::setting(db, "livetv_secret").await?.unwrap_or_default();
-    let parsed: Option<Vec<u8>> =
-        (hex.len() == 64).then(|| (0..32).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)).collect::<Result<_, _>>().ok()).flatten();
-    if let Some(b) = parsed.and_then(|b| <[u8; 32]>::try_from(b).ok()) {
-        return Ok(b);
-    }
-    let b: [u8; 32] = rand::random();
-    db::set_setting(db, "livetv_secret", &b.iter().map(|x| format!("{x:02x}")).collect::<String>()).await?;
-    Ok(b)
 }
 
 impl Live {
-    pub fn new(secret: [u8; 32]) -> Self {
+    pub fn new() -> Self {
         Live {
             http: reqwest::Client::builder().user_agent(crate::USER_AGENT).timeout(Duration::from_secs(25)).build().expect("http client"),
-            secret,
             lineup: Mutex::new(None),
-            boot: Mutex::new(None),
             pluto_guide: Mutex::new(None),
             plex_guide: Default::default(),
             tubi_guide: Mutex::new(None),
@@ -427,18 +399,6 @@ async fn pluto_channels(s: &AppState) -> anyhow::Result<Vec<Channel>> {
     Ok(out)
 }
 
-/// A Pluto session (it lasts hours): where streams come from, and what they're asked for with.
-async fn pluto_boot(s: &AppState, fresh: bool) -> anyhow::Result<(String, String, String)> {
-    let mut g = s.live.boot.lock().await;
-    if !fresh && let Some(b) = g.as_ref().filter(|b| Instant::now() < b.until) {
-        return Ok((b.stitcher.clone(), b.params.clone(), b.token.clone()));
-    }
-    let device = device_id(s).await?;
-    let (stitcher, params, token, secs) = pluto_session(s, &device).await?;
-    *g = Some(Boot { until: Instant::now() + Duration::from_secs(secs * 9 / 10), stitcher: stitcher.clone(), params: params.clone(), token: token.clone() });
-    Ok((stitcher, params, token))
-}
-
 /// A new Pluto session for a client id: (stream server, its parameters, token, how long it lasts).
 /// Pluto plays one channel at a time in a session: a second one ends the first's stream.
 async fn pluto_session(s: &AppState, client: &str) -> anyhow::Result<(String, String, String, u64)> {
@@ -452,11 +412,6 @@ async fn pluto_session(s: &AppState, client: &str) -> anyhow::Result<(String, St
     let token = str_of(&b, &["sessionToken"]).ok_or_else(|| anyhow::anyhow!("no session in Pluto's answer"))?;
     let secs = b.get("refreshInSec").and_then(Value::as_u64).unwrap_or(3600).clamp(300, 86_400);
     Ok((stitcher, params, token, secs))
-}
-
-async fn pluto_stream(s: &AppState, id: &str, fresh: bool) -> anyhow::Result<String> {
-    let (stitcher, params, token) = pluto_boot(s, fresh).await?;
-    Ok(format!("{stitcher}/v2/stitch/hls/channel/{id}/master.m3u8?{params}&jwt={token}&masterJWTPassthrough=true"))
 }
 
 /// Pluto's guide for all its channels (by Playfish's channel id), asked for hourly.
@@ -720,11 +675,16 @@ pub async fn channel_name(s: &AppState, id: &str) -> anyhow::Result<String> {
     Ok(lineup.iter().find(|c| c.id == id).ok_or_else(|| anyhow::anyhow!("the channel isn't in the lineup now"))?.name.clone())
 }
 
-/// The address of a channel's stream (its list of qualities), for a recording: Pluto's in a session
-/// of the recording's own (`session`: one per recording), so recordings at the same time, and
-/// someone watching, don't end each other's streams. Pluto's streams are for browsers: they're
-/// asked for with a browser's user agent (`BROWSER`).
-pub async fn recording_stream(s: &AppState, id: &str, session: i64) -> anyhow::Result<String> {
+/// The addresses of a channel's stream (its list of qualities), best first: the first that answers
+/// is the one to use. Pluto's in a session of its own (`session`: one per recording, one per channel
+/// watched), so recordings at the same time, and someone watching, don't end each other's streams.
+/// Pluto's streams are for browsers: they're asked for with a browser's user agent (`BROWSER`).
+///
+/// Pluto's are asked for first the way pluto.tv's own player asks, through pluto.tv's playout
+/// address: that gives every channel in Pluto's newer form (the sound in a playlist of its own),
+/// and its ads with their sound; asked for from the stitcher itself, some channels come in the older
+/// form, some of whose ads have no sound. The stitcher's own address is the fallback.
+pub async fn recording_stream(s: &AppState, id: &str, session: i64) -> anyhow::Result<Vec<String>> {
     let lineup = lineup(s).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let c = lineup.iter().find(|c| c.id == id).ok_or_else(|| anyhow::anyhow!("the channel isn't in the lineup now"))?;
     match c.source {
@@ -733,10 +693,11 @@ pub async fn recording_stream(s: &AppState, id: &str, session: i64) -> anyhow::R
             let device = device_id(s).await?;
             let client = format!("{}{:012x}", &device[..24], session as u64 & 0xffff_ffff_ffff);
             let (stitcher, params, token, _) = pluto_session(s, &client).await?;
-            Ok(format!("{stitcher}/v2/stitch/hls/channel/{}/master.m3u8?{params}&jwt={token}&masterJWTPassthrough=true", c.upstream))
+            let path = format!("/v2/stitch/hls/channel/{}/master.m3u8?{params}&jwt={token}&masterJWTPassthrough=true", c.upstream);
+            Ok(vec![format!("{PLUTO_PLAYOUT}{path}"), format!("{stitcher}{path}")])
         }
-        "tubi" => tubi_stream(s, &c.upstream).await,
-        _ => plex_stream(s, &c.upstream).await,
+        "tubi" => Ok(vec![tubi_stream(s, &c.upstream).await?]),
+        _ => Ok(vec![plex_stream(s, &c.upstream).await?]),
     }
 }
 
@@ -849,164 +810,19 @@ async fn remove_favourite(State(s): State<AppState>, CurrentUser(u): CurrentUser
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A channel's playlist (its list of qualities), through Playfish.
-async fn play(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>, headers: axum::http::HeaderMap) -> AppResult<Response> {
+/// A channel's stream: Playfish's own, one steady format whatever the channel sends (see
+/// live_stream.rs).
+async fn play(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>) -> AppResult<Response> {
     allowed(&s, &u).await?;
+    let id = id.trim_end_matches(".m3u8");
     let lineup = lineup(&s).await?;
-    let c = lineup.iter().find(|c| c.id == id.trim_end_matches(".m3u8")).ok_or(AppError::NotFound)?;
-    // (A session or token the service no longer takes: a new one, once.)
-    let mut last = None;
-    for fresh in [false, true] {
-        let url = match c.source {
-            "pluto" => pluto_stream(&s, &c.upstream, fresh).await,
-            "tubi" => tubi_stream(&s, &c.upstream).await,
-            _ => plex_stream(&s, &c.upstream).await,
-        }
-        .map_err(|e| AppError::Internal(e.context(format!("{}'s stream", c.name))))?;
-        // (Tubi's video doesn't come to pages but its own: it comes through Playfish too.)
-        match fetch_playlist(&s, &url, &headers, c.source == "tubi").await {
-            Ok(r) => return Ok(r),
-            Err(e) => last = Some(e),
-        }
-    }
-    tracing::warn!("Live TV: {}: {:#}", c.name, last.as_ref().map(|e| e.to_string()).unwrap_or_default());
-    Err(AppError::Internal(last.unwrap_or_else(|| anyhow::anyhow!("no stream"))))
-}
-
-#[derive(Deserialize)]
-struct HlsQ {
-    u: String,
-    s: String,
-    /// Everything in it through Playfish too (video, keys), not only playlists.
-    #[serde(default)]
-    all: Option<u8>,
-}
-
-/// One of a channel's playlists (a quality's, the subtitles'), through Playfish: only ones it handed out.
-async fn hls(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): Query<HlsQ>, headers: axum::http::HeaderMap) -> AppResult<Response> {
-    allowed(&s, &u).await?;
-    if !same(&sign(&s.live.secret, &q.u), &q.s) {
-        return Err(AppError::Forbidden);
-    }
-    fetch_playlist(&s, &q.u, &headers, q.all == Some(1)).await.map_err(AppError::Internal)
-}
-
-/// A piece of video, or a key, through Playfish (for a service whose video only comes to its own
-/// pages): only ones it handed out.
-async fn seg(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): Query<HlsQ>, headers: axum::http::HeaderMap) -> AppResult<Response> {
-    allowed(&s, &u).await?;
-    if !same(&sign(&s.live.secret, &q.u), &q.s) {
-        return Err(AppError::Forbidden);
-    }
-    let mut req = s.live.http.get(&q.u);
-    if let Some(ua) = headers.get(header::USER_AGENT) {
-        req = req.header(header::USER_AGENT, ua);
-    }
-    let r = req.send().await.and_then(|r| r.error_for_status()).map_err(|e| AppError::Internal(e.into()))?;
-    let kind = r.headers().get(header::CONTENT_TYPE).cloned().unwrap_or(axum::http::HeaderValue::from_static("application/octet-stream"));
-    let body = r.bytes().await.map_err(|e| AppError::Internal(e.into()))?;
-    Ok(([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, max-age=60"))], body).into_response())
-}
-
-/// A playlist, fetched for the viewer: with their browser's user agent (Pluto's streams are for
-/// browsers, and send an error clip to anything else; the video then comes to that browser).
-async fn fetch_playlist(s: &AppState, url: &str, viewer: &axum::http::HeaderMap, all: bool) -> anyhow::Result<Response> {
-    let mut req = s.live.http.get(url);
-    if let Some(ua) = viewer.get(header::USER_AGENT) {
-        req = req.header(header::USER_AGENT, ua);
-    }
-    let r = req.send().await?;
-    let base = r.url().clone();
-    let r = r.error_for_status()?;
-    let body = r.text().await?;
-    anyhow::ensure!(body.trim_start().starts_with("#EXTM3U"), "not a playlist");
-    let out = rewrite(&body, &base, all, |u| sign(&s.live.secret, u));
-    Ok(([(header::CONTENT_TYPE, "application/vnd.apple.mpegurl"), (header::CACHE_CONTROL, "no-store")], out).into_response())
-}
-
-/// A playlist with its addresses made whole: playlists through Playfish (signed), the rest
-/// (video, keys) straight from the service, or through Playfish too (`all`).
-fn rewrite(body: &str, base: &Url, all: bool, sign: impl Fn(&str) -> String) -> String {
-    let fix = |u: &str| -> String {
-        let Ok(abs) = base.join(u) else { return u.to_string() };
-        let a = abs.as_str();
-        if abs.path().ends_with(".m3u8") {
-            format!("/api/livetv/hls?u={}&s={}{}", encode(a), sign(a), if all { "&all=1" } else { "" })
-        } else if all {
-            format!("/api/livetv/seg?u={}&s={}", encode(a), sign(a))
-        } else {
-            abs.to_string()
-        }
-    };
-    let mut out = String::with_capacity(body.len() + body.len() / 4);
-    for line in body.lines() {
-        let t = line.trim();
-        if t.is_empty() {
-        } else if t.starts_with('#') {
-            // Tags with an address in them: URI="…".
-            let mut rest = t;
-            while let Some(i) = rest.find("URI=\"") {
-                let (head, tail) = rest.split_at(i + 5);
-                out.push_str(head);
-                let Some(j) = tail.find('"') else {
-                    rest = tail;
-                    break;
-                };
-                out.push_str(&fix(&tail[..j]));
-                rest = &tail[j..];
-            }
-            out.push_str(rest);
-        } else {
-            out.push_str(&fix(t));
-        }
-        out.push('\n');
-    }
-    out
-}
-
-/// Percent-encodes everything but letters, digits and -._~.
-fn encode(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
-/// HMAC-SHA256, the first 16 bytes in hex.
-fn sign(secret: &[u8; 32], msg: &str) -> String {
-    let mut key = [0u8; 64];
-    key[..32].copy_from_slice(secret);
-    let pad = |x: u8| key.iter().map(|k| k ^ x).collect::<Vec<u8>>();
-    let inner = Sha256::new().chain_update(pad(0x36)).chain_update(msg.as_bytes()).finalize();
-    let outer = Sha256::new().chain_update(pad(0x5c)).chain_update(inner).finalize();
-    outer[..16].iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Equal, taking as long whatever the difference.
-fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+    let c = lineup.iter().find(|c| c.id == id).ok_or(AppError::NotFound)?;
+    crate::live_stream::playlist(&s, &c.id).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn playlists_through_playfish_the_rest_straight() {
-        let base = Url::parse("https://stitcher.example/v2/stitch/hls/channel/abc/master.m3u8?jwt=x").unwrap();
-        let body = "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,URI=\"subtitle/en/playlist.m3u8?sid=1\",LANGUAGE=\"en\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\n1042180/playlist.m3u8?sid=1\n\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://cdn.example/key\"\nhttps://cdn.example/seg1.ts\n";
-        let out = rewrite(body, &base, false, |_| "SIG".into());
-        // (Everything through Playfish: the video and the key too.)
-        let all = rewrite(body, &base, true, |_| "SIG".into());
-        assert!(all.lines().nth(3).unwrap().ends_with("&s=SIG&all=1"));
-        assert_eq!(all.lines().nth(5).unwrap(), "#EXT-X-KEY:METHOD=AES-128,URI=\"/api/livetv/seg?u=https%3A%2F%2Fcdn.example%2Fkey&s=SIG\"");
-        assert_eq!(all.lines().nth(6).unwrap(), "/api/livetv/seg?u=https%3A%2F%2Fcdn.example%2Fseg1.ts&s=SIG");
-        let lines: Vec<&str> = out.lines().collect();
-        assert_eq!(
-            lines[1],
-            "#EXT-X-MEDIA:TYPE=SUBTITLES,URI=\"/api/livetv/hls?u=https%3A%2F%2Fstitcher.example%2Fv2%2Fstitch%2Fhls%2Fchannel%2Fabc%2Fsubtitle%2Fen%2Fplaylist.m3u8%3Fsid%3D1&s=SIG\",LANGUAGE=\"en\""
-        );
-        assert_eq!(lines[3], "/api/livetv/hls?u=https%3A%2F%2Fstitcher.example%2Fv2%2Fstitch%2Fhls%2Fchannel%2Fabc%2F1042180%2Fplaylist.m3u8%3Fsid%3D1&s=SIG");
-        assert_eq!(lines[5], "#EXT-X-KEY:METHOD=AES-128,URI=\"https://cdn.example/key\"");
-        assert_eq!(lines[6], "https://cdn.example/seg1.ts");
-    }
 
     #[test]
     fn tubis_live_page() {
@@ -1018,16 +834,6 @@ mod tests {
         let p = serde_json::json!({"title": "Games of the Night", "episode_title": "Dec 30 - Games of the Night", "start_time": "2026-12-31T23:00:37Z", "end_time": "2027-01-01T00:09:51Z", "ratings": [{"value": "TV-G"}]});
         let p = tubi_program(&p).unwrap();
         assert_eq!((p.episode.as_deref(), p.rating.as_deref(), p.end - p.start), (Some("Dec 30 - Games of the Night"), Some("TV-G"), 4154));
-    }
-
-    #[test]
-    fn signatures() {
-        let k = [7u8; 32];
-        assert_eq!(sign(&k, "a"), sign(&k, "a"));
-        assert_ne!(sign(&k, "a"), sign(&k, "b"));
-        assert_ne!(sign(&k, "a"), sign(&[8u8; 32], "a"));
-        assert!(same("ab", "ab") && !same("ab", "ac") && !same("ab", "abc"));
-        // RFC 4231 case 2 can't be used (its key isn't 32 bytes); the construction is the standard one.
     }
 
     #[test]

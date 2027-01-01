@@ -46,6 +46,8 @@ pub struct Inner {
     pub analysis: crate::analysis::Analysis,
     /// Live TV: the channels, guides and stream sessions the services gave.
     pub live: crate::livetv::Live,
+    /// Live TV's channels as Playfish serves them (one steady stream each).
+    pub streams: crate::live_stream::Streams,
 }
 
 /// How Playfish converts (setting "transcoder").
@@ -112,7 +114,7 @@ impl AppState {
         };
         let analysis = crate::analysis::Analysis::start(config_dir.join("cache").join("previews"), db.clone());
         let transcoder: Transcoder = db::setting(&db, "transcoder").await?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
-        let live = crate::livetv::Live::new(crate::livetv::secret(&db).await?);
+        let live = crate::livetv::Live::new();
         let path_map = crate::env("PATH_MAP").and_then(|m| m.split_once('=').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())));
         Ok(AppState(Arc::new(Inner {
             config_dir: config_dir.to_path_buf(),
@@ -135,6 +137,7 @@ impl AppState {
             playing: Default::default(),
             analysis,
             live,
+            streams: Default::default(),
         })))
     }
 

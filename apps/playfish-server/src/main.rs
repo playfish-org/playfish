@@ -22,6 +22,7 @@ mod fingerprint;
 mod hwaccel;
 mod libraries;
 mod library;
+mod live_stream;
 mod livetv;
 mod lists;
 mod local;
@@ -58,6 +59,7 @@ async fn main() -> anyhow::Result<()> {
     library::start(state.clone());
     recordings::start(state.clone());
     livetv::start(state.clone());
+    live_stream::start(state.clone());
     {
         let s = state.clone();
         tokio::spawn(async move { s.test_gpus().await });

@@ -94,7 +94,8 @@ export interface ProgramRef { channel_id: string; start: number; end: number; ti
 export interface LiveReminder { id: number; channel_id: string; channel_name: string; start: number; end: number; title: string; episode: string | null }
 export interface Recording {
   id: number; channel_id: string; channel_name: string; start: number; end: number; title: string; episode: string | null; summary: string;
-  status: "scheduled" | "recording" | "done" | "failed";
+  /** (finishing: recorded, being made into its file.) */
+  status: "scheduled" | "recording" | "finishing" | "done" | "failed";
   size: number | null;
   error: string | null;   // why it failed, or a note (the stream dropped and was picked up again)
 }

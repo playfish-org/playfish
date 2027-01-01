@@ -299,8 +299,9 @@ pub fn start(s: AppState) {
         let _ =
             sqlx::query("UPDATE recordings SET status = 'scheduled' WHERE status = 'recording' AND \"end\" + ? > ?").bind(AFTER).bind(now).execute(&s.db).await;
         let cut: Vec<Recording> =
-            sqlx::query_as(&format!("SELECT {COLUMNS} FROM recordings WHERE status = 'recording'")).fetch_all(&s.db).await.unwrap_or_default();
+            sqlx::query_as(&format!("SELECT {COLUMNS} FROM recordings WHERE status IN ('recording', 'finishing')")).fetch_all(&s.db).await.unwrap_or_default();
         for r in cut {
+            let _ = sqlx::query("UPDATE recordings SET status = 'finishing' WHERE id = ?").bind(r.id).execute(&s.db).await;
             let base = base_of(&s, &r).await;
             let parts = parts_of(&base).await;
             let outcome =
@@ -357,13 +358,17 @@ async fn tick(s: &AppState) -> anyhow::Result<()> {
             RUNNING.lock().unwrap().remove(&id);
             match outcome {
                 Ok(Some((path, size, note))) => {
-                    let _ = sqlx::query("UPDATE recordings SET status = 'done', encoded = 1, path = ?, size = ?, error = ? WHERE id = ?")
+                    let done = sqlx::query("UPDATE recordings SET status = 'done', encoded = 1, path = ?, size = ?, error = ? WHERE id = ?")
                         .bind(path.to_string_lossy().into_owned())
                         .bind(size as i64)
                         .bind(note)
                         .bind(id)
                         .execute(&s.db)
                         .await;
+                    // (Taken away while it was being finished: its file goes too.)
+                    if done.is_ok_and(|d| d.rows_affected() == 0) {
+                        let _ = tokio::fs::remove_file(&path).await;
+                    }
                 }
                 Ok(None) => {} // (taken away while it was made)
                 Err(e) => {
@@ -394,8 +399,12 @@ async fn record(s: &AppState, r: &Recording, mut stop: tokio::sync::oneshot::Rec
     let mut kept = true;
     // (The stream again after it dropped: a new session, on into new files.)
     while until - chrono::Utc::now().timestamp() > 5 {
-        let url = match crate::livetv::recording_stream(s, &r.channel_id, r.id).await {
-            Ok(master) => best_variant(&master).await.unwrap_or(master),
+        let got = match crate::livetv::recording_stream(s, &r.channel_id, r.id).await {
+            Ok(masters) => crate::live_stream::first_answering(&http, &masters).await,
+            Err(e) => Err(e),
+        };
+        let (url, sound) = match got {
+            Ok(v) => v,
             Err(e) => {
                 drops += 1;
                 anyhow::ensure!(drops <= 20, "the channel's stream: {e:#}");
@@ -405,7 +414,7 @@ async fn record(s: &AppState, r: &Recording, mut stop: tokio::sync::oneshot::Rec
                 }
             }
         };
-        match copy_hls(&http, &url, &base, &mut parts, r.channel_id.starts_with("pluto-"), until, &mut stop).await {
+        match copy_hls(&http, &url, sound.as_deref(), &base, &mut parts, r.channel_id.starts_with("pluto-"), until, &mut stop).await {
             Ok(Copied::Ended) => break,
             Ok(Copied::Stopped(discard)) => {
                 kept = !discard;
@@ -451,6 +460,8 @@ async fn record(s: &AppState, r: &Recording, mut stop: tokio::sync::oneshot::Rec
         (false, 0) => None,
         (false, n) => Some(format!("The stream dropped {n} time{} and was picked up again", if n == 1 { "" } else { "s" })),
     };
+    // (Made into its file now: a few minutes, shown as finishing.)
+    let _ = sqlx::query("UPDATE recordings SET status = 'finishing' WHERE id = ?").bind(r.id).execute(&s.db).await;
     let (file, size) = finish(r, &base, &chunks, &lengths).await?;
     for p in &left_out {
         let _ = tokio::fs::remove_file(p).await;
@@ -617,22 +628,22 @@ enum Copied {
 
 /// One piece of a live stream: its number, address, and the key it's locked with (and IV).
 #[derive(Debug, PartialEq)]
-struct Piece {
-    seq: u64,
+pub(crate) struct Piece {
+    pub(crate) seq: u64,
     /// How long it is (seconds), as the playlist says.
-    dur: f64,
+    pub(crate) dur: f64,
     /// Which run of pieces it's in (a new one after each #EXT-X-DISCONTINUITY: an ad, a new clip).
-    disc: u64,
+    pub(crate) disc: u64,
     /// An ad: between the playlist's #EXT-X-CUE-OUT and #EXT-X-CUE-IN (Tubi marks its ad breaks so),
     /// or by its address on Pluto TV (see `is_ad`).
-    ad: bool,
-    url: reqwest::Url,
-    key: Option<(reqwest::Url, Option<[u8; 16]>)>,
+    pub(crate) ad: bool,
+    pub(crate) url: reqwest::Url,
+    pub(crate) key: Option<(reqwest::Url, Option<[u8; 16]>)>,
 }
 
 /// A live playlist's pieces, how long each is meant to be (seconds), and whether it has ended.
 /// `pluto`: Pluto TV's (its ads are told by their addresses).
-fn pieces(body: &str, base: &reqwest::Url, pluto: bool) -> (Vec<Piece>, f64, bool) {
+pub(crate) fn pieces(body: &str, base: &reqwest::Url, pluto: bool) -> (Vec<Piece>, f64, bool) {
     let mut seq = 0u64;
     let mut disc = 0u64;
     let mut target = 6.0;
@@ -706,7 +717,7 @@ fn is_ad(url: &reqwest::Url) -> bool {
 }
 
 /// Unlocks an AES-128 piece (the IV: the playlist's, else its number).
-fn unlock(data: &[u8], key: &[u8; 16], iv: Option<[u8; 16]>, seq: u64) -> anyhow::Result<Vec<u8>> {
+pub(crate) fn unlock(data: &[u8], key: &[u8; 16], iv: Option<[u8; 16]>, seq: u64) -> anyhow::Result<Vec<u8>> {
     use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
     let iv = iv.unwrap_or_else(|| {
         let mut b = [0u8; 16];
@@ -720,9 +731,13 @@ fn unlock(data: &[u8], key: &[u8; 16], iv: Option<[u8; 16]>, seq: u64) -> anyhow
 /// seconds), its end, or a stop: a new file for each run of pieces (an ad or a clip can come as
 /// other streams in the transport stream, which ffmpeg only sees in a file of their own), named in
 /// `parts`. Err: it dropped (asked for again by the caller, with a new session).
+/// `sound`: the channel's sound playlist, when its sound comes apart from the picture (each picture
+/// piece is then written with the sound piece of its number, put together as the live stream does).
+#[allow(clippy::too_many_arguments)]
 async fn copy_hls(
     http: &reqwest::Client,
     playlist: &str,
+    sound: Option<&str>,
     base: &std::path::Path,
     parts: &mut Parts,
     pluto: bool,
@@ -733,6 +748,8 @@ async fn copy_hls(
     // (The file being written, and its run of pieces; a new file each time this starts.)
     let mut file: Option<(tokio::fs::File, (u64, bool))> = None;
     let mut keys: HashMap<String, [u8; 16]> = HashMap::new();
+    // (Putting picture and sound together, when they come apart: one for each file.)
+    let mut tidy = crate::live_stream::Tidy::new();
     let mut last: Option<u64> = None;
     let mut fails = 0;
     loop {
@@ -756,33 +773,59 @@ async fn copy_hls(
         };
         fails = 0;
         let (all, target, ended) = pieces(&body, &here, pluto);
+        // The sound's pieces by number, when it comes apart (the picture's numbers).
+        let sounds: HashMap<u64, Piece> = match sound {
+            None => HashMap::new(),
+            Some(u) => {
+                let got = async {
+                    let r = http.get(u).send().await?.error_for_status()?;
+                    let here = r.url().clone();
+                    anyhow::Ok((r.text().await?, here))
+                }
+                .await;
+                match got {
+                    Ok((b, here)) => pieces(&b, &here, pluto).0.into_iter().map(|p| (p.seq, p)).collect(),
+                    Err(e) => {
+                        fails += 1;
+                        anyhow::ensure!(fails <= 5, "its sound playlist: {e:#}");
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        continue;
+                    }
+                }
+            }
+        };
+        let sound_newest = sounds.keys().max().copied();
         // From the live edge at first (the last few pieces), then each new one.
         let newest = all.last().map(|p| p.seq).unwrap_or(0);
         let from = last.map_or(newest.saturating_sub(2), |l| l + 1);
         for p in all.iter().filter(|p| p.seq >= from) {
+            // (Its sound not in the sound playlist yet: next time round, with it.)
+            if sound.is_some() && sound_newest.is_some_and(|n| n < p.seq) {
+                break;
+            }
             match stop.try_recv() {
                 Ok(how) => return Ok(Copied::Stopped(matches!(how, Stop::Discard))),
                 Err(tokio::sync::oneshot::error::TryRecvError::Closed) => return Ok(Copied::Stopped(false)),
                 Err(_) => {}
             }
-            let data = http.get(p.url.clone()).send().await?.error_for_status()?.bytes().await?;
-            let data = match &p.key {
-                Some((u, iv)) => {
-                    let k = match keys.get(u.as_str()) {
-                        Some(k) => *k,
-                        None => {
-                            let b = http.get(u.clone()).send().await?.error_for_status()?.bytes().await?;
-                            let k: [u8; 16] = b.as_ref().try_into().map_err(|_| anyhow::anyhow!("a key that isn't 16 bytes"))?;
-                            keys.insert(u.to_string(), k);
-                            k
-                        }
+            let data = fetch_piece(http, p, &mut keys).await?;
+            let new_file = file.as_ref().is_none_or(|(_, (d, a))| *d != p.disc || *a != p.ad);
+            let data = match sound {
+                None => data,
+                Some(_) => {
+                    // (Its sound piece; silence in its place if there's none, or it didn't come.)
+                    let a = match sounds.get(&p.seq) {
+                        Some(a) => fetch_piece(http, a, &mut keys).await.ok(),
+                        None => None,
                     };
-                    unlock(&data, &k, *iv, p.seq)?
+                    if new_file {
+                        tidy = crate::live_stream::Tidy::new();
+                    }
+                    tidy.piece(&data, a.as_deref(), p.disc, p.dur)
                 }
-                None => data.to_vec(),
             };
             // (A new file for each run of pieces, and where ads start or stop within one.)
-            if file.as_ref().is_none_or(|(_, (d, a))| *d != p.disc || *a != p.ad) {
+            if new_file {
                 if let Some((mut f, _)) = file.take() {
                     f.flush().await?;
                 }
@@ -816,26 +859,24 @@ async fn copy_hls(
     }
 }
 
-/// The best quality in a channel's list of them (its own address when it's a single stream).
-async fn best_variant(master: &str) -> Option<String> {
-    let http = reqwest::Client::builder().user_agent(crate::livetv::BROWSER).timeout(Duration::from_secs(20)).build().ok()?;
-    let r = http.get(master).send().await.ok()?.error_for_status().ok()?;
-    let base = r.url().clone();
-    let body = r.text().await.ok()?;
-    let mut best: Option<(u64, String)> = None;
-    let mut lines = body.lines();
-    while let Some(l) = lines.next() {
-        if let Some(attrs) = l.strip_prefix("#EXT-X-STREAM-INF:") {
-            let bw = attrs.split(',').find_map(|a| a.trim().strip_prefix("BANDWIDTH=")).and_then(|b| b.parse().ok()).unwrap_or(0);
-            if let Some(uri) = lines.by_ref().map(str::trim).find(|x| !x.is_empty() && !x.starts_with('#'))
-                && best.as_ref().is_none_or(|(b, _)| bw > *b)
-                && let Ok(u) = base.join(uri)
-            {
-                best = Some((bw, u.to_string()));
-            }
+/// A piece of a playlist, unlocked if it's locked.
+async fn fetch_piece(http: &reqwest::Client, p: &Piece, keys: &mut HashMap<String, [u8; 16]>) -> anyhow::Result<Vec<u8>> {
+    let data = http.get(p.url.clone()).send().await?.error_for_status()?.bytes().await?;
+    Ok(match &p.key {
+        Some((u, iv)) => {
+            let k = match keys.get(u.as_str()) {
+                Some(k) => *k,
+                None => {
+                    let b = http.get(u.clone()).send().await?.error_for_status()?.bytes().await?;
+                    let k: [u8; 16] = b.as_ref().try_into().map_err(|_| anyhow::anyhow!("a key that isn't 16 bytes"))?;
+                    keys.insert(u.to_string(), k);
+                    k
+                }
+            };
+            unlock(&data, &k, *iv, p.seq)?
         }
-    }
-    best.map(|(_, u)| u)
+        None => data.to_vec(),
+    })
 }
 
 /// A file next to `base` with an extension added (not swapped: the name ends "…20.00)").
@@ -957,5 +998,35 @@ mod tests {
         assert!(n.starts_with("Star Trek_ Voyager - Caretaker _ Part 1_ (Pluto TV Sci-Fi, "), "{n}");
         assert!(!n.contains('/') && !n.contains(':'));
         assert!(named(std::path::Path::new("/r/X (C, 2026-12-31 20.00)"), "mp4").to_string_lossy().ends_with("20.00).mp4"));
+    }
+
+    /// (Against Pluto, by hand: `cargo test -p playfish-server real_recording -- --ignored`, with
+    /// PF_CHANNEL and PF_DIR set.) The recorder's copying, twenty seconds of a real channel.
+    #[tokio::test]
+    #[ignore]
+    async fn real_recording() {
+        let ch = std::env::var("PF_CHANNEL").unwrap();
+        let dir = std::path::PathBuf::from(std::env::var("PF_DIR").unwrap());
+        let http = reqwest::Client::builder().user_agent(crate::livetv::BROWSER).timeout(Duration::from_secs(30)).build().unwrap();
+        let client = format!("{:032x}", rand::random::<u128>());
+        let boot: serde_json::Value = http
+            .get(format!("https://boot.pluto.tv/v4/start?appName=web&appVersion=0.3.0&deviceVersion=0.3.0&deviceModel=server&deviceMake=playfish&deviceType=web&clientID={client}&clientModelNumber=1.0.0&serverSideAds=false"))
+            .send().await.unwrap().json().await.unwrap();
+        let path = format!(
+            "/v2/stitch/hls/channel/{ch}/master.m3u8?{}&jwt={}&masterJWTPassthrough=true",
+            boot["stitcherParams"].as_str().unwrap_or_default(),
+            boot["sessionToken"].as_str().unwrap()
+        );
+        let masters = [format!("https://ipv4.pluto.tv/api/tn/video/playout{path}"), format!("{}{path}", boot["servers"]["stitcher"].as_str().unwrap())];
+        let (video, sound) = crate::live_stream::first_answering(&http, &masters).await.unwrap();
+        println!("picture {}\nsound {:?}", crate::live_stream::short(&video), sound.as_deref().map(crate::live_stream::short));
+        let mut parts = Parts { lengths: vec![], ads: vec![], files: vec![] };
+        let (_keep, mut stop) = tokio::sync::oneshot::channel();
+        let until = chrono::Utc::now().timestamp() + 20;
+        let done = copy_hls(&http, &video, sound.as_deref(), &dir.join("rec"), &mut parts, true, until, &mut stop).await;
+        println!("copied: {:?}", done.map(|c| matches!(c, Copied::Ended)));
+        for ((f, l), a) in parts.files.iter().zip(&parts.lengths).zip(&parts.ads) {
+            println!("part {} {:.1} s ad={a} {} bytes", f.display(), l, std::fs::metadata(f).map(|m| m.len()).unwrap_or(0));
+        }
     }
 }
