@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
-# crates/blofish-torrent/Dockerfile
+# crates/playfish-torrent/Dockerfile
 # Blofish: https://playfish.org
 # Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 #
 # Docker image for the Blofish torrent daemon.
 
-# Build from the workspace root:  docker build -f crates/blofish-torrent/Dockerfile -t blofish-torrent .
+# Build from the workspace root:  docker build -f crates/playfish-torrent/Dockerfile -t playfish-torrent .
 
 FROM rust:1-trixie AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake clang && rm -rf /var/lib/apt/lists/*
@@ -13,15 +13,15 @@ WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p blofish-torrent \
- && cp target/release/blofish-torrent /usr/local/bin/blofish-torrent
+    cargo build --release --locked -p playfish-torrent \
+ && cp target/release/playfish-torrent /usr/local/bin/playfish-torrent
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /config /data/torrents \
  && chown -R 99:100 /config /data
-COPY --from=build /usr/local/bin/blofish-torrent /usr/local/bin/blofish-torrent
+COPY --from=build /usr/local/bin/playfish-torrent /usr/local/bin/playfish-torrent
 
 ENV BLOFISH_TORRENT_BIND=0.0.0.0:9091 \
     BLOFISH_TORRENT_DATA=/config \
@@ -33,4 +33,4 @@ ENV BLOFISH_TORRENT_BIND=0.0.0.0:9091 \
 USER 99:100
 EXPOSE 9091/tcp 6881/tcp 6881/udp
 VOLUME ["/config", "/data"]
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/blofish-torrent"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/playfish-torrent"]

@@ -182,7 +182,7 @@ pub async fn load(db: &SqlitePool) -> anyhow::Result<Settings> {
     // The torrent client's container was argus-torrent before the rename.
     let renamed = s.torrent_url.contains("//argus-torrent:");
     if renamed {
-        s.torrent_url = s.torrent_url.replace("//argus-torrent:", "//blofish-torrent:");
+        s.torrent_url = s.torrent_url.replace("//argus-torrent:", "//playfish-torrent:");
     }
     if renamed || row.is_none() {
         save(db, &s).await?;

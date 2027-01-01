@@ -60,7 +60,7 @@ services:
     image: playfish-mount
     build:
       context: .
-      dockerfile: apps/blofish-mount/Dockerfile
+      dockerfile: apps/playfish-mount/Dockerfile
     container_name: playfish-mount
     cap_add:
       - SYS_ADMIN

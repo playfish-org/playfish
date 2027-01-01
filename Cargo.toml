@@ -7,7 +7,7 @@
 
 [workspace]
 resolver = "2"
-members = ["apps/playfish-server", "crates/blofish-server", "crates/blofish-torrent", "crates/torrent-api", "apps/blofish-mount"]
+members = ["apps/playfish-server", "crates/blofish-server", "crates/playfish-torrent", "crates/torrent-api", "apps/playfish-mount"]
 
 [workspace.package]
 version = "0.4.0"
@@ -33,7 +33,7 @@ libfish-scan = { path = "libfish/crates/libfish-scan" }
 blofish-client = { path = "libfish/crates/blofish-client" }
 torrent-api = { path = "crates/torrent-api" }
 blofish-server = { path = "crates/blofish-server" }
-blofish-torrent = { path = "crates/blofish-torrent" }
+playfish-torrent = { path = "crates/playfish-torrent" }
 
 [profile.release]
 lto = "thin"

@@ -1,10 +1,10 @@
-// crates/blofish-torrent/src/lib.rs
+// crates/playfish-torrent/src/lib.rs
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
 // The headless BitTorrent client as a library: run by its own program (main.rs) or inside Playfish.
 
-//! blofish-torrent: headless BitTorrent daemon (librqbit) with a small REST API.
+//! playfish-torrent: headless BitTorrent daemon (librqbit) with a small REST API.
 //! The API contract lives in the `torrent-api` crate.
 
 mod api;
@@ -114,7 +114,7 @@ pub async fn run(cfg: Config, listener: tokio::net::TcpListener, shutdown: impl 
             listen_port: cfg.listen_port,
         },
     )?;
-    info!(?settings, state_dir = %cfg.state_dir.display(), "starting blofish-torrent {}", env!("CARGO_PKG_VERSION"));
+    info!(?settings, state_dir = %cfg.state_dir.display(), "starting playfish-torrent {}", env!("CARGO_PKG_VERSION"));
 
     let engine = Engine::start(paths, settings).await?;
 
@@ -167,7 +167,7 @@ pub async fn shutdown_signal() {
 mod key_tests {
     #[test]
     fn key_is_created_once_and_kept() {
-        let dir = std::env::temp_dir().join(format!("blofish-torrent-key-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("playfish-torrent-key-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let first = super::load_or_create_key(&dir).unwrap();
         assert_eq!(first.len(), 64);

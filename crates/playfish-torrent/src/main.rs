@@ -1,4 +1,4 @@
-// crates/blofish-torrent/src/main.rs
+// crates/playfish-torrent/src/main.rs
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -15,7 +15,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();
-    let cfg = blofish_torrent::Config::from_env()?;
+    let cfg = playfish_torrent::Config::from_env()?;
     let listener = tokio::net::TcpListener::bind(cfg.bind).await.with_context(|| format!("binding {}", cfg.bind))?;
-    blofish_torrent::run(cfg, listener, blofish_torrent::shutdown_signal()).await
+    playfish_torrent::run(cfg, listener, playfish_torrent::shutdown_signal()).await
 }

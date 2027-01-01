@@ -8,8 +8,9 @@
 #   git tag v1.2.3 && git push origin v1.2.3
 # The images are built on GitHub's own x86 and ARM machines (ARM under emulation would take hours:
 # ffmpeg is built from source) and published as ghcr.io/playfish-org/<image>:1.2.3 and :latest:
-# playfish-server (Playfish, with downloading built in) and playfish-mount (the optional container
-# that mounts network shares: apps/blofish-mount, kept apart as it needs mount rights). The release
+# playfish-server (Playfish, with downloading built in), playfish-torrent (its torrent client as a
+# container of its own, optional: PLAYFISH_TORRENT_URL) and playfish-mount (the optional container
+# that mounts network shares: apps/playfish-mount, kept apart as it needs mount rights). The release
 # for the tag lists them. playfish-server has a TMDB key built in (for its own library and for
 # downloading) when the repository has the secret PLAYFISH_TMDB_API_KEY; a key entered in Playfish
 # still wins. (The Android TV app has its own releases, playfish-tv-<version>:
@@ -59,7 +60,7 @@ jobs:
     needs: check
     strategy:
       matrix:
-        image: [playfish-server, playfish-mount]
+        image: [playfish-server, playfish-torrent, playfish-mount]
         arch: [amd64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     steps:
@@ -77,15 +78,15 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ${{ matrix.image == 'playfish-mount' && 'apps/blofish-mount/Dockerfile' || 'apps/playfish-server/Dockerfile' }}
+          file: ${{ matrix.image == 'playfish-server' && 'apps/playfish-server/Dockerfile' || matrix.image == 'playfish-torrent' && 'crates/playfish-torrent/Dockerfile' || 'apps/playfish-mount/Dockerfile' }}
           platforms: linux/${{ matrix.arch }}
           build-args: |
             FISH_BUILD=${{ needs.check.outputs.build }}
             ${{ matrix.image == 'playfish-server' && format('PLAYFISH_TMDB_API_KEY={0}', secrets.PLAYFISH_TMDB_API_KEY) || '' }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.title=${{ matrix.image == 'playfish-mount' && 'Playfish network shares' || 'Playfish' }}
-            org.opencontainers.image.description=${{ matrix.image == 'playfish-mount' && 'Mounts NFS and SMB shares for Playfish (optional)' || 'Plays, finds and downloads your movies, series, music and live TV' }}
+            org.opencontainers.image.title=${{ matrix.image == 'playfish-server' && 'Playfish' || matrix.image == 'playfish-torrent' && 'Playfish torrent client' || 'Playfish network shares' }}
+            org.opencontainers.image.description=${{ matrix.image == 'playfish-server' && 'Plays, finds and downloads your movies, series, music and live TV' || matrix.image == 'playfish-torrent' && 'Playfish''s torrent client as a container of its own (optional)' || 'Mounts NFS and SMB shares for Playfish (optional)' }}
             org.opencontainers.image.version=${{ needs.check.outputs.version }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
@@ -105,7 +106,7 @@ jobs:
     needs: [check, image]
     strategy:
       matrix:
-        image: [playfish-server, playfish-mount]
+        image: [playfish-server, playfish-torrent, playfish-mount]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -142,6 +143,7 @@ jobs:
 
           \`\`\`sh
           docker pull $REGISTRY/playfish-server:$VERSION
+          docker pull $REGISTRY/playfish-torrent:$VERSION # optional: the torrent client on its own
           docker pull $REGISTRY/playfish-mount:$VERSION   # optional: network shares
           \`\`\`
 

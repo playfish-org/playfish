@@ -1,11 +1,11 @@
-# crates/blofish-torrent/Cargo.toml
+# crates/playfish-torrent/Cargo.toml
 # Blofish: https://playfish.org
 # Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 #
 # Cargo manifest for the headless BitTorrent daemon built on librqbit.
 
 [package]
-name = "blofish-torrent"
+name = "playfish-torrent"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

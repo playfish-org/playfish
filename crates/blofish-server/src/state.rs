@@ -70,7 +70,7 @@ impl AppState {
     }
 }
 
-/// The key entered in Settings, or else the one blofish-torrent created for itself (read from its
+/// The key entered in Settings, or else the one playfish-torrent created for itself (read from its
 /// config folder, mounted read-only into this container; re-read on each use, so a new key is
 /// picked up without a restart).
 pub fn torrent_key(configured: &str) -> String {

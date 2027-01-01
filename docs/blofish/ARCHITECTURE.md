@@ -5,7 +5,7 @@ Lidarr, Readarr, Newtarr, qBittorrent) with two programs:
 
 | Program | Role | Replaces |
 |---|---|---|
-| `blofish-torrent` (`crates/blofish-torrent`) | Headless BitTorrent daemon (librqbit) with a small REST API | qBittorrent |
+| `playfish-torrent` (`crates/playfish-torrent`) | Headless BitTorrent daemon (librqbit) with a small REST API | qBittorrent |
 | `blofish-server` (`crates/blofish-server`) | Web app + API: requests, indexers, movie/TV/music libraries, search, import, hunter, Plex | Seerr, Prowlarr, Radarr, Sonarr, Lidarr, Newtarr (Readarr later) |
 
 The React UI (`blofish-web/`) is built with Vite and embedded into the `blofish-server` binary.
@@ -14,7 +14,7 @@ The React UI (`blofish-web/`) is built with Vite and embedded into the `blofish-
  browser ──► blofish-server :7979 ──► TMDB (metadata)
                  │   │   └────────────► Torznab indexers (Jackett-style endpoints)
                  │   └────────────────► Plex (library refresh)
-                 └─ REST + API key ──► blofish-torrent :9091 ──► BitTorrent swarm
+                 └─ REST + API key ──► playfish-torrent :9091 ──► BitTorrent swarm
                        shared /data volume (hardlinks need one filesystem)
 ```
 

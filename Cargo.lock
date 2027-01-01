@@ -429,22 +429,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blofish-mount"
-version = "0.4.0"
-dependencies = [
- "anyhow",
- "axum",
- "libc",
- "rand 0.8.8",
- "serde",
- "serde_json",
- "subtle",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "blofish-server"
 version = "0.4.0"
 dependencies = [
@@ -484,31 +468,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unicode-normalization",
- "url",
-]
-
-[[package]]
-name = "blofish-torrent"
-version = "0.4.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "bytes",
- "chrono",
- "librqbit",
- "librqbit-core",
- "rand 0.8.8",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "subtle",
- "tempfile",
- "tokio",
- "torrent-api",
- "tower-http",
- "tracing",
- "tracing-subscriber",
  "url",
 ]
 
@@ -2999,6 +2958,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "playfish-mount"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "libc",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "playfish-server"
 version = "0.4.0"
 dependencies = [
@@ -3009,7 +2984,6 @@ dependencies = [
  "axum-extra 0.10.3",
  "blofish-client",
  "blofish-server",
- "blofish-torrent",
  "cbc",
  "chrono",
  "cookie",
@@ -3019,6 +2993,7 @@ dependencies = [
  "libfish-model",
  "libfish-scan",
  "mime_guess",
+ "playfish-torrent",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "rust-embed",
@@ -3031,6 +3006,31 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "playfish-torrent"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "librqbit",
+ "librqbit-core",
+ "rand 0.8.8",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "torrent-api",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "url",
 ]
 
 [[package]]

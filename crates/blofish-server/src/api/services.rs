@@ -57,7 +57,7 @@ struct Torrent {
 
 #[derive(Serialize)]
 struct Shares {
-    /// blofish-mount is part of this install.
+    /// playfish-mount is part of this install.
     available: bool,
     error: Option<String>,
     shares: Vec<crate::storage::MountStatus>,
@@ -105,7 +105,7 @@ async fn services(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Servic
         Ok(Ok(m)) => (m, None),
         _ if !available => (vec![], None),
         Ok(Err(e)) => (vec![], Some(format!("{e:#}"))),
-        Err(_) => (vec![], Some(format!("blofish-mount didn't answer within {} seconds", WAIT.as_secs()))),
+        Err(_) => (vec![], Some(format!("playfish-mount didn't answer within {} seconds", WAIT.as_secs()))),
     };
     let download_folder = set.download_folder.trim().to_string();
     Ok(Json(Services {

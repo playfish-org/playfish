@@ -72,7 +72,7 @@ impl Part {
 
 /// Starts the torrent client, then Blofish, each on a port of its own on 127.0.0.1.
 ///
-/// With PLAYFISH_TORRENT_URL, the torrent client is another container instead (blofish-torrent, at
+/// With PLAYFISH_TORRENT_URL, the torrent client is another container instead (playfish-torrent, at
 /// that address, with its key in PLAYFISH_TORRENT_API_KEY or its key file): where its traffic has to leave from an
 /// address of its own, e.g. one the router sends through a VPN.
 pub async fn start(config_dir: &Path) -> anyhow::Result<BuiltIn> {
@@ -96,13 +96,13 @@ pub async fn start(config_dir: &Path) -> anyhow::Result<BuiltIn> {
         None => {
             let listener = TcpListener::bind("127.0.0.1:0").await.context("the torrent client's port")?;
             let addr = listener.local_addr()?;
-            let mut torrent = blofish_torrent::Config::built_in(dir.join("torrent"), addr)?;
+            let mut torrent = playfish_torrent::Config::built_in(dir.join("torrent"), addr)?;
             // PLAYFISH_TORRENT_PORT: the port peers connect to (else BLOFISH_TORRENT_LISTEN_PORT, 6881).
             if let Some(port) = crate::env("TORRENT_PORT") {
                 torrent.listen_port = port.trim().parse().context("PLAYFISH_TORRENT_PORT must be a port number")?;
             }
             let key = torrent.api_key.clone().unwrap_or_default();
-            let part = Part::spawn("torrent client", |stopped| blofish_torrent::run(torrent, listener, until(stopped)));
+            let part = Part::spawn("torrent client", |stopped| playfish_torrent::run(torrent, listener, until(stopped)));
             (format!("http://{addr}"), key, Some(part))
         }
     };

@@ -1,10 +1,10 @@
-// apps/blofish-mount/src/main.rs
+// apps/playfish-mount/src/main.rs
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
 // Small HTTP service that keeps NFS and SMB shares mounted for Blofish.
 
-//! blofish-mount: mounts NFS and SMB shares for Blofish.
+//! playfish-mount: mounts NFS and SMB shares for Blofish.
 //!
 //! Blofish itself runs without privileges; this small service is the only part allowed to mount.
 //! It has no web interface and no published ports: Blofish tells it over the compose network which
@@ -74,7 +74,7 @@ async fn main() -> anyhow::Result<()> {
 
     let config_dir = PathBuf::from(env("BLOFISH_MOUNT_CONFIG").unwrap_or_else(|| "/config".into()));
     let shares_dir = PathBuf::from(env("BLOFISH_SHARES_DIR").unwrap_or_else(|| "/shares".into()));
-    let scratch = PathBuf::from(env("BLOFISH_MOUNT_RUN").unwrap_or_else(|| "/run/blofish-mount".into()));
+    let scratch = PathBuf::from(env("BLOFISH_MOUNT_RUN").unwrap_or_else(|| "/run/playfish-mount".into()));
     let owner = Owner {
         uid: env("BLOFISH_PUID").map(|v| v.parse()).transpose().context("BLOFISH_PUID must be a number")?.unwrap_or(99),
         gid: env("BLOFISH_PGID").map(|v| v.parse()).transpose().context("BLOFISH_PGID must be a number")?.unwrap_or(100),

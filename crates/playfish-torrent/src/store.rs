@@ -1,4 +1,4 @@
-// crates/blofish-torrent/src/store.rs
+// crates/playfish-torrent/src/store.rs
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //

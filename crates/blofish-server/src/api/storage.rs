@@ -2,9 +2,9 @@
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// API routes for the NFS/SMB network shares mounted by blofish-mount.
+// API routes for the NFS/SMB network shares mounted by playfish-mount.
 
-//! Settings → Storage: NFS/SMB shares mounted by blofish-mount.
+//! Settings → Storage: NFS/SMB shares mounted by playfish-mount.
 
 use crate::auth::Admin;
 use crate::db;
@@ -27,9 +27,9 @@ pub fn routes() -> Router<AppState> {
 
 #[derive(Serialize)]
 struct Storage {
-    /// blofish-mount is part of this install.
+    /// playfish-mount is part of this install.
     available: bool,
-    /// Why the shares' state couldn't be read (blofish-mount down, …).
+    /// Why the shares' state couldn't be read (playfish-mount down, …).
     error: Option<String>,
     shares_dir: String,
     shares: Vec<ShareView>,
@@ -46,7 +46,7 @@ struct ShareView {
     domain: String,
     has_password: bool,
     mount_path: String,
-    /// None when blofish-mount couldn't be asked.
+    /// None when playfish-mount couldn't be asked.
     status: Option<MountStatus>,
     /// Root folders and the download folder on this share.
     used_by: Vec<String>,
@@ -153,7 +153,7 @@ impl ShareInput {
 
 fn require_mounter() -> AppResult<()> {
     if storage::mounter_url().is_none() {
-        return Err(bad("Network shares need the blofish-mount container (see docker-compose.yml)"));
+        return Err(bad("Network shares need the playfish-mount container (see docker-compose.yml)"));
     }
     Ok(())
 }

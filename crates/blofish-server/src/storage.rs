@@ -2,12 +2,12 @@
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// Network share list handed to blofish-mount for mounting.
+// Network share list handed to playfish-mount for mounting.
 
-//! Network shares (Settings → Storage), mounted by the blofish-mount container.
+//! Network shares (Settings → Storage), mounted by the playfish-mount container.
 //!
-//! Blofish keeps the list (in the `shares` table) and hands the whole of it to blofish-mount whenever
-//! it changes and once at start-up. blofish-mount mounts each share at `/shares/<name>`, which both
+//! Blofish keeps the list (in the `shares` table) and hands the whole of it to playfish-mount whenever
+//! it changes and once at start-up. playfish-mount mounts each share at `/shares/<name>`, which both
 //! this container and the torrent client see through Docker mount propagation, keeps its own copy
 //! so it can mount again before Blofish starts, and remounts shares that go missing or stale.
 
@@ -28,7 +28,7 @@ pub struct Share {
     pub domain: String,
 }
 
-/// What blofish-mount reports for a share.
+/// What playfish-mount reports for a share.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MountStatus {
     pub name: String,
@@ -87,9 +87,9 @@ pub async fn get(db: &SqlitePool, name: &str) -> sqlx::Result<Option<Share>> {
     sqlx::query_as("SELECT name, kind, server, path, options, username, password, domain FROM shares WHERE name = ?").bind(name).fetch_optional(db).await
 }
 
-// ------------------------------------------------------------------ blofish-mount client
+// ------------------------------------------------------------------ playfish-mount client
 
-/// blofish-mount's address, or None when this install doesn't run it.
+/// playfish-mount's address, or None when this install doesn't run it.
 pub fn mounter_url() -> Option<String> {
     crate::env("MOUNT_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string()).filter(|u| !u.is_empty())
 }
@@ -105,7 +105,7 @@ fn mounter_key() -> String {
 }
 
 async fn call<T: DeserializeOwned>(state: &AppState, method: reqwest::Method, path: &str, body: Option<&impl Serialize>) -> anyhow::Result<T> {
-    let Some(base) = mounter_url() else { bail!("blofish-mount isn't set up (BLOFISH_MOUNT_URL)") };
+    let Some(base) = mounter_url() else { bail!("playfish-mount isn't set up (BLOFISH_MOUNT_URL)") };
     let mut req = state
         .http
         .request(method, format!("{base}/api/v1{path}"))
@@ -115,16 +115,16 @@ async fn call<T: DeserializeOwned>(state: &AppState, method: reqwest::Method, pa
     if let Some(b) = body {
         req = req.json(b);
     }
-    let resp = req.send().await.map_err(|e| anyhow!("can't reach blofish-mount at {base}: {e}"))?;
+    let resp = req.send().await.map_err(|e| anyhow!("can't reach playfish-mount at {base}: {e}"))?;
     let status = resp.status();
     if !status.is_success() {
         let msg = resp.json::<serde_json::Value>().await.ok().and_then(|v| v["error"].as_str().map(str::to_string));
-        bail!("blofish-mount: {}", msg.unwrap_or_else(|| status.to_string()));
+        bail!("playfish-mount: {}", msg.unwrap_or_else(|| status.to_string()));
     }
-    resp.json().await.context("blofish-mount sent something unexpected")
+    resp.json().await.context("playfish-mount sent something unexpected")
 }
 
-/// Hand blofish-mount the full list; it mounts new shares and unmounts removed ones before answering.
+/// Hand playfish-mount the full list; it mounts new shares and unmounts removed ones before answering.
 pub async fn push(state: &AppState) -> anyhow::Result<Vec<MountStatus>> {
     let shares = all(&state.db).await?;
     call(state, reqwest::Method::PUT, "/shares", Some(&shares)).await
@@ -143,8 +143,8 @@ pub async fn test(state: &AppState, share: &Share) -> anyhow::Result<TestOutcome
     call(state, reqwest::Method::POST, "/test", Some(share)).await
 }
 
-/// At start-up, make sure blofish-mount has the same list as Blofish (it keeps its own copy, which
-/// could be missing if its config folder was reset). Retries while blofish-mount is starting.
+/// At start-up, make sure playfish-mount has the same list as Blofish (it keeps its own copy, which
+/// could be missing if its config folder was reset). Retries while playfish-mount is starting.
 pub fn sync_at_startup(state: AppState) {
     if mounter_url().is_none() {
         return;
@@ -159,7 +159,7 @@ pub fn sync_at_startup(state: AppState) {
                     }
                     return;
                 }
-                Err(e) if attempt == 29 => tracing::warn!("couldn't hand the shares to blofish-mount: {e:#}"),
+                Err(e) if attempt == 29 => tracing::warn!("couldn't hand the shares to playfish-mount: {e:#}"),
                 Err(_) => tokio::time::sleep(std::time::Duration::from_secs(10)).await,
             }
         }

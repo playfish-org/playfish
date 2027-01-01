@@ -140,8 +140,8 @@ apps/playfish-server     the server: web app, API, streaming and video conversio
                          downloading built in (src/downloads.rs) runs the two below inside it
 crates/blofish-server    downloading: requests, indexers, searching, importing and renaming
                          (what was Blofish; docs/blofish)
-crates/blofish-torrent   the torrent client (librqbit), and crates/torrent-api, its API
-apps/blofish-mount       the optional network-share container (image playfish-mount)
+crates/playfish-torrent   the torrent client (librqbit), and crates/torrent-api, its API
+apps/playfish-mount       the optional network-share container (image playfish-mount)
 blofish-web              downloading's own small web page (not used when built in)
 apps/playfish-androidtv  the Android TV and Google TV app
 apps/playfish-tvos       the Apple TV app

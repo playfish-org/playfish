@@ -135,7 +135,7 @@ const state = {
   keys: [{ id: 1, name: "Playfish", prefix: "bfk_3f9a0c1d", username: "blofish", kind: "service", created_at: ago(60 * 24 * 30), last_used_at: ago(2) }],
   sessions: new Map(),
   settings: {
-    tmdb_api_key: "", tmdb_built_in_key: true, torrent_url: "http://blofish-torrent:9091", torrent_api_key: "secret",
+    tmdb_api_key: "", tmdb_built_in_key: true, torrent_url: "http://playfish-torrent:9091", torrent_api_key: "secret",
     plex_url: "http://192.168.1.10:32400", plex_token: "", playfish_url: "http://localhost:5174", flaresolverr_url: "http://flaresolverr:8191", import_mode: "copy", seed_ratio_limit: 2, seed_time_limit_hours: 168, seed_upload_limit_gb: null, rss_interval_minutes: 15,
     hunter_enabled: true, hunter_interval_minutes: 30, hunter_missing_per_run: 3, hunter_upgrades_per_run: 1,
     hunter_max_searches_per_hour: 20, auto_approve_admin_requests: true, min_seeders: 1, download_folder: "/shares/media/torrents", region: "US",
@@ -695,7 +695,7 @@ async function route(req, res, url) {
       if (parts[1] === "test") {
         const t = parts[2];
         if (t === "plex" && !state.settings.plex_token) return send(res, 200, { ok: false, message: "Plex returned 401 Unauthorized: check the token" });
-        if (t === "torrent") return send(res, 200, { ok: true, message: "Connected to blofish-torrent 0.1.0 (6 torrents)" });
+        if (t === "torrent") return send(res, 200, { ok: true, message: "Connected to playfish-torrent 0.1.0 (6 torrents)" });
         if (t === "flaresolverr")
           return send(res, 200, state.settings.flaresolverr_url ? { ok: true, message: "FlareSolverr is ready (version 3.5.2)" } : { ok: false, message: "FlareSolverr URL is not set" });
         return send(res, 200, { ok: true, message: t === "tmdb" ? "TMDB key works" : "Connected to Plex (2 library sections)" });
@@ -1016,7 +1016,7 @@ async function route(req, res, url) {
       }
       return send(res, 200, {
         version: "0.1.0-mock",
-        torrent: { ok: true, message: "blofish-torrent 0.1.0, 7 torrents" },
+        torrent: { ok: true, message: "playfish-torrent 0.1.0, 7 torrents" },
         plex: state.settings.plex_url ? (state.settings.plex_token ? { ok: true, message: "Plex 1.41 reachable" } : { ok: false, message: "401 Unauthorized: missing token" }) : null,
         tmdb: { ok: true, message: "TMDB reachable" },
         tasks: state.tasks,

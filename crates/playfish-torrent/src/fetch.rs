@@ -1,4 +1,4 @@
-// crates/blofish-torrent/src/fetch.rs
+// crates/playfish-torrent/src/fetch.rs
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
@@ -25,7 +25,7 @@ pub fn client() -> reqwest::Client {
         .redirect(Policy::none())
         .timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(15))
-        .user_agent(concat!("blofish-torrent/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("playfish-torrent/", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("reqwest client")
 }

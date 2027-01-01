@@ -1433,7 +1433,7 @@ test("Services: each of Blofish's helpers with how it's doing, and its controls"
         version: "0.3.0",
         started_at: "2026-12-30T01:00:00Z",
         torrent: {
-          result: { ok: true, message: "blofish-torrent 0.3.0 — 4 torrents" },
+          result: { ok: true, message: "playfish-torrent 0.3.0 — 4 torrents" },
           stats: { torrents: 4, downloading: 1, seeding: 2, download_rate: 3_200_000, upload_rate: 100_000, downloaded_total: 0, uploaded_total: 0 },
           paused: 1,
           download_folder: "/data/torrents",

@@ -23,8 +23,8 @@ type MediaType = "movie" | "tv";
 interface Settings {
   tmdb_api_key: string;              // TMDB v3 API key (or v4 read token); empty = use the built-in key
   readonly tmdb_built_in_key?: boolean; // read-only, returned by GET/PUT: this build has a TMDB key compiled in
-  torrent_url: string;               // e.g. "http://blofish-torrent:9091"
-  torrent_api_key: string;           // "" = use the key blofish-torrent created (read from its config folder)
+  torrent_url: string;               // e.g. "http://playfish-torrent:9091"
+  torrent_api_key: string;           // "" = use the key playfish-torrent created (read from its config folder)
   plex_url: string;                  // "" = disabled
   plex_token: string;
   playfish_url: string;    // where people open Playfish ("" = not set): Blofish's own page links there
@@ -362,7 +362,7 @@ POST /api/settings/test/{torrent|plex|tmdb|flaresolverr} → `TestResult` (uses 
 POST /api/settings/naming/examples `Settings` (unsaved) → `NamingExamples` (the formats applied to sample titles)
 
 ### Storage (admin)
-NFS and SMB shares, mounted by the `blofish-mount` container at `/shares/<name>` in Blofish and the torrent client (Docker mount propagation), remounted when they drop or go stale.
+NFS and SMB shares, mounted by the `playfish-mount` container at `/shares/<name>` in Blofish and the torrent client (Docker mount propagation), remounted when they drop or go stale.
 GET /api/storage → `Storage` · POST /api/storage/check → `Storage` (checks every share now, reconnecting broken ones)
 POST /api/storage/shares `ShareInput` → `Storage` (adds and mounts) · PUT /api/storage/shares/{name} `ShareInput` → `Storage` (empty password keeps the saved one) · DELETE /api/storage/shares/{name} → `Storage` (unmounts; 400 while root folders or the download folder are on it)
 POST /api/storage/test `ShareInput` → `{ ok, message, entries: string[], total_bytes, free_bytes }` (mounts it privately, lists the top level, unmounts)
@@ -372,7 +372,7 @@ interface ShareInput { name: string; kind: "nfs" | "smb"; server: string; path: 
 interface Storage { available: boolean; error: string | null; shares_dir: string; shares: Share[] }   // available: BLOFISH_MOUNT_URL is set
 interface Share extends Omit<ShareInput, "password"> {
   has_password: boolean; mount_path: string; used_by: string[];
-  status: { name: string; mounted: boolean; source: string; error: string | null; total_bytes: number | null; free_bytes: number | null } | null;  // null: blofish-mount unreachable
+  status: { name: string; mounted: boolean; source: string; error: string | null; total_bytes: number | null; free_bytes: number | null } | null;  // null: playfish-mount unreachable
 }
 ```
 A root folder can't be added on a share that isn't mounted (400).
