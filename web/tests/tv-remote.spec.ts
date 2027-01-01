@@ -619,16 +619,18 @@ test("a card's menu (hold OK) is whole on the screen", async ({ page }) => {
   }
 });
 
-test("Animations (Preferences → This device) turns motion off and on", async ({ page }) => {
+test("Animations (Preferences → This device): off at first, turned on and off, and remembered", async ({ page }) => {
   await serve(page);
   await page.goto("/preferences");
   await page.getByText("Animations").waitFor();
   const motion = () => page.evaluate(() => document.documentElement.classList.contains("motion"));
-  expect(await motion()).toBe(true);
-  await page.getByText("Animations").click();
   expect(await motion()).toBe(false);
+  await page.getByText("Animations").click();
+  expect(await motion()).toBe(true);
   await page.reload();
   await page.getByText("Animations").waitFor();
+  expect(await motion()).toBe(true);
+  await page.getByText("Animations").click();
   expect(await motion()).toBe(false);
 });
 
@@ -697,8 +699,9 @@ test("a long library: Down goes all the way to its last film, building only the 
   const href = await page.evaluate(() => document.activeElement?.getAttribute("href"));
   const lastRow = await page.evaluate(() => {
     const cards = [...document.querySelectorAll<HTMLElement>(".poster-grid .media-card")];
-    const bottom = Math.max(...cards.map((c) => c.getBoundingClientRect().top));
-    return cards.filter((c) => Math.abs(c.getBoundingClientRect().top - bottom) < 2).map((c) => c.getAttribute("href"));
+    // (Where each is laid out: the focused card is drawn a little larger, which moves its box.)
+    const bottom = Math.max(...cards.map((c) => c.offsetTop));
+    return cards.filter((c) => Math.abs(c.offsetTop - bottom) < 2).map((c) => c.getAttribute("href"));
   });
   expect(lastRow).toContain(href);
   expect(lastRow).toContain("/movie/300");
@@ -1555,14 +1558,19 @@ function liveTv() {
   const guide = Object.fromEntries(
     channels.map((c, i) => {
       const hourly = (from: number, n: number) => Array.from({ length: n }, (_, k) => ({ start: from + k * 3600, end: from + (k + 1) * 3600, title: `Show ${i + 1}.${k}`, episode: null, summary: "", rating: null }));
-      const programs = i === 1 ? [{ start: origin - 1800, end: origin + 9000, title: "Long Film", episode: null, summary: "A long one.", rating: "PG" }, ...hourly(origin + 9000, 12)] : hourly(origin - 3600, 15);
+      // (Channel 5: half-hour programmes, the next one starting at the next half hour.)
+      const halves = Array.from({ length: 28 }, (_, k) => ({ start: origin + (k - 2) * 1800, end: origin + (k - 1) * 1800, title: `Half 5.${k - 2}`, episode: null, summary: "", rating: null }));
+      // (Channel 6: programmes at odd times, 25, 45 and 100 minutes past the half hour now.)
+      const odd = [[-1200, 1500], [1500, 2700], [2700, 6000], [6000, 9900]].map(([a, b], k) => ({ start: origin + a, end: origin + b, title: `Odd 6.${k}`, episode: null, summary: "", rating: null }));
+      const programs =
+        i === 1 ? [{ start: origin - 1800, end: origin + 9000, title: "Long Film", episode: null, summary: "A long one.", rating: "PG" }, ...hourly(origin + 9000, 12)] : i === 4 ? halves : i === 5 ? odd : hourly(origin - 3600, 15);
       return [c.id, programs];
     }),
   );
   return { channels, guide };
 }
 
-test("Live TV with the remote: starts on what's on now, Right and Left go through the day, OK plays, Down changes channel, Back returns to that channel", async ({ page }) => {
+test("Live TV with the remote: starts on a channel, Up and Down go channel to channel, Right and Left move along the day, OK watches, Down changes channel, Back returns to it", async ({ page }) => {
   const { channels, guide } = liveTv();
   const status = {
     configured: true, source: "local", blofish_url: "", library_updated_at: null, library_error: null, needs_profile: false, live_tv: true,
@@ -1571,26 +1579,30 @@ test("Live TV with the remote: starts on what's on now, Right and Left go throug
   await serve(page, { api: { "GET /status": status, "GET /livetv/channels": { channels, favourites: [] }, "GET /livetv/guide": guide } });
   await page.goto("/live");
   await expect(page.locator(".nav-link", { hasText: "Live TV" })).toHaveCount(1);
-  // The first channel's programme on now has the focus; the details say what it is.
-  await expect.poll(async () => (await focused(page)).name).toMatch(/Show 1\.1/);
+  // The first channel has the focus; the details say what's on it now.
+  const row = () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"));
+  await expect.poll(row).toBe("pluto-1");
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("pf-chan"))).toBe(true);
   await expect(page.locator(".pf-live-details h2")).toHaveText("Show 1.1");
-  // Right through the day: the guide moves along with the focus (Now comes back on), and Left all the way back.
-  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
-  await expect.poll(async () => (await focused(page)).name).toMatch(/Show 1\.6/);
+  // Right and Left go programme to programme on the channel (the focus stays on the channel), Now comes back on.
+  await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("button", { name: "Now", exact: true })).toBeEnabled();
-  const box = (await page.evaluate(() => document.activeElement!.getBoundingClientRect().left)) as number;
-  const view = (await page.locator(".pf-guide-progs").first().boundingBox())!;
-  expect(box).toBeGreaterThanOrEqual(view.x);
-  expect(box).toBeLessThan(view.x + view.width);
-  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
-  await expect.poll(async () => (await focused(page)).name).toMatch(/Show 1\.1/);
-  await expect(page.getByRole("button", { name: "Now", exact: true })).toBeDisabled();
-  // Down: the film on channel 2 (begun before the guide's left edge, its title still there).
-  await page.keyboard.press("ArrowDown");
-  await expect.poll(async () => (await focused(page)).name).toMatch(/Long Film/);
-  // Left: the channel itself; OK watches it.
+  await expect(page.locator(".pf-live-details h2")).toHaveText("Show 1.2");
+  expect(await row()).toBe("pluto-1");
   await page.keyboard.press("ArrowLeft");
-  await expect.poll(async () => (await focused(page)).name).toMatch(/Channel 2/);
+  await expect(page.getByRole("button", { name: "Now", exact: true })).toBeDisabled();
+  await expect(page.locator(".pf-live-details h2")).toHaveText("Show 1.1");
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("pf-chan"))).toBe(true);
+  // Down and Up go channel to channel (a long film on channel 2 makes no difference).
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(row).toBe("pluto-2");
+  await expect(page.locator(".pf-live-details h2")).toHaveText("Long Film");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(row).toBe("pluto-4");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(row).toBe("pluto-2");
   await page.keyboard.press("Enter");
   await page.waitForURL(/\/live\/pluto-2$/);
   await expect(page.locator(".pf-live-info")).toContainText("Long Film");
@@ -1603,4 +1615,314 @@ test("Live TV with the remote: starts on what's on now, Right and Left go throug
   expect(await page.evaluate(() => (window as unknown as { playfishBack: () => boolean }).playfishBack())).toBe(true);
   await page.waitForURL(/\/live$/);
   await expect.poll(async () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"))).toBe("pluto-3");
+});
+
+test("holding Down with animations on, on a slow TV: the page follows the focus down, never back to the top", async ({ page }) => {
+  await serve(page, { movies: 300 });
+  await page.addInitScript(() => localStorage.setItem("playfish.motion", "on"));
+  await page.goto("/library/movies");
+  await page.locator(".poster-grid .media-card").first().waitFor();
+  await page.locator(".poster-grid .media-card").first().focus();
+  // (A TV is slow: a glide is still going when the remote's next repeat starts another.)
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 8 });
+  // The remote's repeats, as fast as a held button sends them (not waiting for each to be handled).
+  const back = await page.evaluate(
+    () =>
+      new Promise<number>((done) => {
+        let worst = 0;
+        let high = 0;
+        const watch = () => {
+          high = Math.max(high, window.scrollY);
+          worst = Math.max(worst, high - window.scrollY);
+        };
+        window.addEventListener("scroll", watch);
+        let n = 0;
+        const t = setInterval(() => {
+          (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true, repeat: n > 0 }));
+          if (++n > 60) {
+            clearInterval(t);
+            setTimeout(() => done(worst), 600);
+          }
+        }, 30);
+      }),
+  );
+  // (A few pixels back as one glide hands over to the next is fine; the old bug threw it back 77 px and more, often to the top.)
+  expect(back, "how far the page went back up at worst (px)").toBeLessThan(40);
+  // The focused card is on the screen (once the last glide has ended).
+  const height = page.viewportSize()!.height;
+  await expect.poll(() => page.evaluate((h) => { const r = document.activeElement!.getBoundingClientRect(); return r.top >= 0 && r.bottom <= h; }, height)).toBe(true);
+});
+
+test("Live TV: moved to the categories before the guide is in, the focus stays there; Back from a channel changed while watching is on that channel", async ({ page }) => {
+  const { channels, guide } = liveTv();
+  const status = {
+    configured: true, source: "local", blofish_url: "", library_updated_at: null, library_error: null, needs_profile: false, live_tv: true,
+    user: { ...user, explore: true, downloads: true },
+  };
+  await serve(page, { api: { "GET /status": status, "GET /livetv/channels": { channels, favourites: [] } } });
+  // (A slow guide: it comes in after the remote has been used.)
+  await page.route((url) => url.pathname === "/api/livetv/guide", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.fulfill({ json: guide });
+  });
+  await page.goto("/live");
+  await expect.poll(async () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"))).toBe("pluto-1");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowRight");
+  const chip = (await focused(page)).name;
+  expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("tab");
+  await expect(page.locator(".pf-prog", { hasText: "Show 1.1" })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect((await focused(page)).name).toBe(chip);
+  await page.getByRole("tab", { name: "All channels" }).focus();
+  // Back to the guide: All channels, down to channel 4's programme on now, OK, then two channels on.
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"))).toBe("pluto-4");
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/live\/pluto-4$/);
+  await expect(page.locator(".pf-live-info")).toContainText("Channel 4");
+  await page.keyboard.press("ArrowDown");
+  await page.waitForURL(/\/live\/pluto-5$/);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForURL(/\/live\/pluto-6$/);
+  expect(await page.evaluate(() => (window as unknown as { playfishBack: () => boolean }).playfishBack())).toBe(true);
+  await page.waitForURL(/\/live$/);
+  await expect.poll(async () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"))).toBe("pluto-6");
+  // (And it stays there once the guide is in.)
+  await page.waitForTimeout(1800);
+  expect(await page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"))).toBe("pluto-6");
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("pf-chan"))).toBe(true);
+});
+
+test("Live TV: back on a channel below the first screen, its row is scrolled to and keeps the focus (it isn't taken away once the guide is measured)", async ({ page }) => {
+  const { channels, guide } = liveTv();
+  const status = {
+    configured: true, source: "local", blofish_url: "", library_updated_at: null, library_error: null, needs_profile: false, live_tv: true,
+    user: { ...user, explore: true, downloads: true },
+  };
+  await serve(page, { api: { "GET /status": status, "GET /livetv/channels": { channels, favourites: [] }, "GET /livetv/guide": guide } });
+  await page.addInitScript(() => sessionStorage.setItem("playfish.live.last", "pluto-12"));
+  await page.goto("/live");
+  const where = () =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      const row = el?.closest(".pf-guide-row");
+      const body = document.querySelector(".pf-guide-body")?.getBoundingClientRect();
+      const r = row?.getBoundingClientRect();
+      return { ch: row?.getAttribute("data-ch") ?? null, chan: !!el?.classList.contains("pf-chan"), seen: !!r && !!body && r.top >= body.top - 1 && r.bottom <= body.bottom + 1 };
+    });
+  await expect.poll(where).toEqual({ ch: "pluto-12", chan: true, seen: true });
+  await page.waitForTimeout(1000);
+  expect(await where()).toEqual({ ch: "pluto-12", chan: true, seen: true });
+  // And Down goes on from there.
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => (await where()).ch).toBe("pluto-13");
+});
+
+/** Live TV's server, with reminders and recordings kept as they're made (and what was asked, in `calls`). */
+async function liveServer(page: Page, opts: { reminders?: Record<string, unknown>[]; recordings?: Record<string, unknown>[] } = {}) {
+  const { channels, guide } = liveTv();
+  const status = {
+    configured: true, source: "local", blofish_url: "", library_updated_at: null, library_error: null, needs_profile: false, live_tv: true,
+    user: { ...user, explore: true, downloads: true },
+  };
+  await serve(page, { api: { "GET /status": status, "GET /livetv/channels": { channels, favourites: [] }, "GET /livetv/guide": guide } });
+  const kept = { reminders: [...(opts.reminders ?? [])], recordings: [...(opts.recordings ?? [])], calls: [] as string[] };
+  await page.route((url) => /^\/api\/livetv\/(reminders|recordings)/.test(url.pathname), async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.replace(/^\/api\/livetv\//, "");
+    const [what, id] = path.split("/") as ["reminders" | "recordings", string | undefined];
+    kept.calls.push(`${req.method()} ${path}`);
+    const list = kept[what];
+    if (req.method() === "GET") return route.fulfill({ json: id ? list.find((x) => String(x.id) === id) : list });
+    if (req.method() === "POST") {
+      const b = req.postDataJSON();
+      const made = { id: list.length + 1, channel_name: "Channel", status: "scheduled", size: null, error: null, ...b };
+      list.push(made);
+      return route.fulfill({ json: made });
+    }
+    if (req.method() === "DELETE") {
+      kept[what] = list.filter((x) => String(x.id) !== id);
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  return kept;
+}
+
+test("Live TV: OK on a programme to come opens its screen; Remind me and Record; the guide marks it", async ({ page }) => {
+  const kept = await liveServer(page);
+  await page.goto("/live");
+  const row = () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"));
+  await expect.poll(row).toBe("pluto-1");
+  // At now, OK watches the channel; on to the next programme, OK opens its screen.
+  await expect(page.locator(".pf-live-details h2")).toHaveText("Show 1.1");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".pf-live-details h2")).toHaveText("Show 1.2");
+  await page.keyboard.press("Enter");
+  const dialog = page.locator(".modal");
+  await expect(dialog).toContainText("Show 1.2");
+  await expect.poll(async () => (await focused(page)).name).toMatch(/Remind me/);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => kept.calls).toContain("POST reminders");
+  await expect(dialog.getByRole("button", { name: /Don't remind me/ })).toBeVisible();
+  await expect(dialog).toContainText("You'll be reminded");
+  // Record: the button beside it.
+  await dialog.getByRole("button", { name: /Record/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => kept.calls).toContain("POST recordings");
+  await expect(dialog).toContainText("It will be recorded");
+  expect(kept.recordings[0]).toMatchObject({ channel_id: "pluto-1", title: "Show 1.2" });
+  // Closed (Back): the guide again, the programme marked, the focus on its channel.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-ch="pluto-1"] .pf-prog', { hasText: "Show 1.2" }).locator(".pf-mark")).toHaveCount(1);
+  await expect.poll(row).toBe("pluto-1");
+});
+
+test("Live TV: a reminder pops up when its programme starts, anywhere; Watch goes to the channel and the reminder is done", async ({ page }) => {
+  const now = Math.floor(Date.now() / 1000);
+  const kept = await liveServer(page, { reminders: [{ id: 5, channel_id: "pluto-3", channel_name: "Channel 3", start: now - 5, end: now + 1800, title: "Show 3.1", episode: null }] });
+  await page.goto("/");
+  const dialog = page.locator(".modal");
+  await expect(dialog).toContainText("Show 3.1");
+  await expect.poll(async () => (await focused(page)).name).toMatch(/Watch/);
+  // (The channel's stream is asked for: the player starts even when the channels weren't in yet.)
+  const stream = page.waitForRequest((r) => r.url().includes("/api/livetv/play/pluto-3"));
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/live\/pluto-3$/);
+  await stream;
+  await expect.poll(() => kept.calls).toContain("DELETE reminders/5");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("Recordings: to come and made; Play on a made one plays it in the player", async ({ page }) => {
+  const now = Math.floor(Date.now() / 1000);
+  const rec = (id: number, status: string, title: string, start: number) => ({ id, channel_id: "pluto-2", channel_name: "Channel 2", start, end: start + 3600, title, episode: null, summary: "", status, size: status === "done" ? 1_500_000_000 : null, error: null });
+  await liveServer(page, { recordings: [rec(7, "done", "Long Film", now - 86_400), rec(8, "scheduled", "Show 2.4", now + 7200)] });
+  await page.goto("/live/recordings");
+  await expect(page.locator(".pf-rec").first()).toContainText("Show 2.4");
+  await expect(page.locator(".pf-rec", { hasText: "Long Film" })).toContainText("Recorded");
+  await page.locator(".pf-rec", { hasText: "Long Film" }).getByRole("button", { name: /Play/ }).click();
+  await page.waitForURL(/\/play\/recording\/7$/);
+});
+
+test("Live TV: one press of Right reaches the programme at the next half hour (not the hour after)", async ({ page }) => {
+  await liveServer(page);
+  await page.goto("/live");
+  const row = () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"));
+  await expect.poll(row).toBe("pluto-1");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
+  await expect.poll(row).toBe("pluto-5");
+  await expect(page.locator(".pf-live-details h2")).toHaveText("Half 5.0");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".pf-live-details h2")).toHaveText("Half 5.1");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".modal")).toContainText("Half 5.1");
+});
+
+test("Live TV: Right and Left go programme to programme on a channel, whenever they start; Down keeps to the time", async ({ page }) => {
+  await liveServer(page);
+  await page.goto("/live");
+  const row = () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"));
+  await expect.poll(row).toBe("pluto-1");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
+  await expect.poll(row).toBe("pluto-6");
+  const shown = page.locator(".pf-live-details h2");
+  // (What's on now, then each programme after it, at their own times.)
+  await expect(shown).toHaveText(/^Odd 6\./);
+  const onNow = await shown.textContent();
+  await page.keyboard.press("ArrowRight");
+  const second = await shown.textContent();
+  expect(second).not.toBe(onNow);
+  await page.keyboard.press("ArrowRight");
+  const third = await shown.textContent();
+  expect(third).not.toBe(second);
+  // Down keeps to the time: what's on channel 7 then.
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(row).toBe("pluto-7");
+  await page.keyboard.press("ArrowUp");
+  await expect(shown).toHaveText(third!);
+  // Left: back one programme, then to now (Now off again), then the channel's star.
+  await page.keyboard.press("ArrowLeft");
+  await expect(shown).toHaveText(second!);
+  await page.keyboard.press("ArrowLeft");
+  await expect(shown).toHaveText(onNow!);
+  await expect(page.getByRole("button", { name: "Now", exact: true })).toBeDisabled();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => page.evaluate(() => document.activeElement?.classList.contains("pf-fav"))).toBe(true);
+});
+
+test("Live TV: going down the channels scrolls only the guide's rows; the page and its heading stay put", async ({ page }) => {
+  await liveServer(page);
+  await page.goto("/live");
+  await expect.poll(async () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"))).toBe("pluto-1");
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press("ArrowDown");
+    const s = await page.evaluate(() => {
+      return { y: window.scrollY, h1: document.querySelector(".pf-live-head h1")!.getBoundingClientRect().top };
+    });
+    expect(s.y, `page scrolled after ${i + 1} presses`).toBe(0);
+    expect(s.h1).toBeGreaterThanOrEqual(0);
+    await expect.poll(async () => page.evaluate(() => { const b = document.querySelector(".pf-guide-body")!.getBoundingClientRect(); const r = document.activeElement!.closest(".pf-guide-row")!.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })).toBe(true);
+  }
+  expect(await page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"))).toBe("pluto-26");
+});
+
+test("Live TV with a thousand channels: only the rows near the screen are ever built (not all of them for a moment)", async ({ page }) => {
+  const { channels, guide } = liveTv();
+  const many = Array.from({ length: 1000 }, (_, i) => ({ ...channels[i % channels.length], id: `pluto-x${i}`, name: `Channel X${i}`, number: 100 + i }));
+  const status = {
+    configured: true, source: "local", blofish_url: "", library_updated_at: null, library_error: null, needs_profile: false, live_tv: true,
+    user: { ...user, explore: true, downloads: true },
+  };
+  await serve(page, { api: { "GET /status": status, "GET /livetv/channels": { channels: many, favourites: [] }, "GET /livetv/guide": guide } });
+  // The most rows there have ever been at once, watched from the start.
+  await page.addInitScript(() => {
+    const w = window as unknown as { mostRows: number };
+    w.mostRows = 0;
+    new MutationObserver(() => (w.mostRows = Math.max(w.mostRows, document.querySelectorAll(".pf-guide-row").length))).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/live");
+  await expect.poll(async () => page.evaluate(() => document.activeElement?.classList.contains("pf-chan"))).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { mostRows: number }).mostRows)).toBeLessThan(40);
+});
+
+test("Live TV: the services' toggles hide and show their channels, remembered on this device", async ({ page }) => {
+  const { channels, guide } = liveTv();
+  const mixed = channels.slice(0, 9).map((c, i) => ({ ...c, source: (["pluto", "plex", "tubi"] as const)[i % 3], id: `${["pluto", "plex", "tubi"][i % 3]}-${i + 1}`, name: `Ch ${i + 1}` }));
+  const status = {
+    configured: true, source: "local", blofish_url: "", library_updated_at: null, library_error: null, needs_profile: false, live_tv: true,
+    user: { ...user, explore: true, downloads: true },
+  };
+  await serve(page, { api: { "GET /status": status, "GET /livetv/channels": { channels: mixed, favourites: [] }, "GET /livetv/guide": guide } });
+  // (The services' icons, through the image cache: a picture.)
+  await page.route((url) => url.pathname === "/api/img", (route) => route.fulfill({ contentType: "image/png", body: PNG }));
+  await page.goto("/live");
+  await expect(page.locator(".pf-svc img")).toHaveCount(3);
+  const rows = () => page.locator(".pf-guide-row").evaluateAll((r) => r.map((x) => x.getAttribute("data-ch")!.split("-")[0]));
+  await expect.poll(async () => [...new Set(await rows())].sort()).toEqual(["plex", "pluto", "tubi"]);
+  // (Icons alone: named for screen readers and in their tooltips, no text on them.)
+  await expect(page.locator(".pf-svc")).toHaveText(["", "", ""]);
+  expect(await page.locator(".pf-svc").evaluateAll((b) => b.map((x) => x.getAttribute("aria-label")))).toEqual(["Pluto TV", "Plex", "Tubi"]);
+  // Each switch is its icon: the focus's box is round the icon itself.
+  const boxes = await page.locator(".pf-svc").evaluateAll((b) => b.map((x) => { const a = x.getBoundingClientRect(); const i = x.firstElementChild!.getBoundingClientRect(); return [a.left - i.left, a.top - i.top, a.width - i.width, a.height - i.height].every((d) => Math.abs(d) < 1); }));
+  expect(boxes).toEqual([true, true, true]);
+  // They stay put while the categories beside them scroll.
+  const where = () => page.locator(".pf-svc").first().evaluate((x) => x.getBoundingClientRect().left);
+  const before = await where();
+  await page.locator(".pf-live-chips").evaluate((c) => (c.scrollLeft = c.scrollWidth));
+  expect(await where()).toBe(before);
+  // (No arrows beside Now: the guide moves along the day with the remote.)
+  await expect(page.getByRole("button", { name: "◀" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "▶" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Tubi", exact: true }).click();
+  await expect.poll(async () => [...new Set(await rows())].sort()).toEqual(["plex", "pluto"]);
+  await expect(page.getByRole("button", { name: "Tubi", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect.poll(async () => [...new Set(await rows())].sort()).toEqual(["plex", "pluto"]);
+  await page.getByRole("button", { name: "Tubi", exact: true }).click();
+  await expect.poll(async () => [...new Set(await rows())].sort()).toEqual(["plex", "pluto", "tubi"]);
 });

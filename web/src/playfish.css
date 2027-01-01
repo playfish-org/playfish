@@ -476,7 +476,11 @@ html.tv .pf-tmdb .dd-links { display: none; }
 }
 
 /* Live TV: the guide (channels down, time across; the time axis is moved by the page, not scrolled). */
-.pf-live { display: flex; flex-direction: column; gap: 12px; }
+/* (The page is the screen's height, set by the guide; only its rows scroll.) */
+.pf-live { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; overflow: hidden; height: 100vh; height: 100dvh; }
+.pf-live > * { flex: none; }
+.pf-live > .pf-guide { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pf-guide > .pf-guide-body { flex: 1; min-height: 0; }
 .pf-live-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pf-live-head h1 { margin: 0; }
 .pf-live-when { display: flex; gap: 6px; }
@@ -557,6 +561,47 @@ html.tv .pf-prog small { font-size: 10px; }
 html.tv .pf-live-info { padding: 10px 14px; gap: 12px; }
 html.tv .pf-live-info h2 { font-size: 20px; }
 html.tv .pf-live-info .pf-live-logo { width: 80px; height: 46px; }
-html.remote .pf-prog:focus, html.remote .pf-chan:focus { transform: none; background: #fff; color: #0c1218; border-color: #fff; }
-html.remote .pf-prog:focus small, html.remote .pf-chan:focus small { color: #3a4450; }
+/* (With a remote the focus is on a channel: its row is lit, and what's on it at the time shown.) */
+html.remote .pf-chan:focus { transform: none; background: #fff; color: #0c1218; }
+html.remote .pf-chan:focus small { color: #3a4450; }
+html.remote .pf-guide-row:focus-within { background: rgb(255 255 255 / 0.06); }
+html.remote .pf-guide-row:focus-within .pf-prog.at { background: #fff; color: #0c1218; border-color: #fff; }
+html.remote .pf-guide-row:focus-within .pf-prog.at small { color: #3a4450; }
 html.remote .pf-fav:focus { transform: none; }
+
+/* Live TV: a programme to come (remind, record), the reminder pop-up, recordings. */
+.pf-program { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: start; }
+.pf-program .pf-live-logo { width: 88px; height: 52px; }
+.pf-program > div { display: grid; gap: 6px; justify-items: start; }
+.pf-program-summary { margin: 4px 0 0; color: var(--text); line-height: 1.5; max-width: 60ch; }
+.pf-program-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; width: 100%; }
+.pf-reminder { display: grid; gap: 4px; font-size: 16px; }
+.pf-mark { margin-right: 5px; font-size: 0.9em; }
+.pf-mark.rec { color: var(--bad); }
+.pf-rec-list { list-style: none; margin: 0 0 1.4rem; padding: 0; display: grid; gap: 8px; }
+.pf-rec { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: center; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.pf-rec-what { min-width: 0; }
+.pf-rec-actions { display: flex; gap: 6px; }
+.pf-recordings h3 { margin: 0.4rem 0 0.6rem; }
+.pf-rec-folder { display: flex; gap: 10px; align-items: end; margin-top: 12px; }
+.pf-rec-folder .field { flex: 1; margin: 0; }
+@media (max-width: 700px) {
+  .pf-rec { grid-template-columns: 1fr; }
+  .pf-program { grid-template-columns: 1fr; }
+}
+
+/* Live TV: the services' switches, before the categories (which scroll; these don't): their icons
+   alone, dimmed when off, the focus's outline round the icon itself. */
+.pf-live-filters { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pf-live-filters > .pf-live-chips { flex: 1; min-width: 0; }
+.pf-live-services { display: flex; align-items: center; gap: 8px; flex: none; padding: 4px 10px 4px 2px; border-right: 1px solid var(--border); }
+.pf-svc { display: block; flex: none; width: 28px; height: 28px; padding: 0; margin: 0; border: 0; border-radius: 7px; background: none; cursor: pointer; line-height: 0; }
+.pf-svc:not(.on) { opacity: 0.35; filter: grayscale(1); }
+.pf-svc-icon { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.pf-svc-dot { display: block; width: 14px; height: 14px; margin: 7px; border-radius: 50%; background: var(--muted); }
+.pf-svc-dot.pluto { background: #fff200; }
+.pf-svc-dot.plex { background: #e5a00d; }
+.pf-svc-dot.tubi { background: #7408ff; }
+html.remote .pf-live-services .pf-svc:focus { background: none; outline: 3px solid #fff; outline-offset: 2px; transform: none; box-shadow: none; }
+html.tv .pf-svc { width: 24px; height: 24px; border-radius: 6px; }
+html.tv .pf-svc-dot { margin: 5px; }

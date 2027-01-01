@@ -69,6 +69,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::lists::routes())
         .merge(crate::audiobooks::routes())
         .merge(crate::livetv::routes())
+        .merge(crate::recordings::routes())
         .merge(crate::admin::routes())
         .merge(crate::local::admin::routes())
         .merge(crate::profiles::routes())
@@ -675,6 +676,10 @@ struct PlaybackReq {
 
 /// A movie's or an episode's file, as this container sees it, and its direct stream URL.
 async fn media_file(s: &AppState, u: &User, kind: &str, id: i64) -> AppResult<(std::path::PathBuf, String)> {
+    // (A Live TV recording: Playfish's own file.)
+    if kind == "recording" {
+        return Ok((crate::recordings::file_of(s, u, id).await?, format!("/api/stream/recording/{id}")));
+    }
     let client = s.client().await?;
     let guard = Guard::of(s, u).await?;
     let (file, direct_url) = match kind {
@@ -1008,7 +1013,7 @@ async fn markers(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path((k
     let (path, _) = media_file(&s, &u, &kind, id).await?;
     let probe = probe_of(&path).await?;
     let chapters = crate::analysis::from_chapters(&probe);
-    if chapters.intro_start.is_some() || chapters.credits_start.is_some() || kind == "movie" {
+    if chapters.intro_start.is_some() || chapters.credits_start.is_some() || kind != "episode" {
         return Ok(Json(spans(chapters, false)));
     }
     let key = crate::analysis::file_key(&path).ok_or(AppError::NotFound)?;
@@ -1239,7 +1244,7 @@ async fn test_gpus(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> Ap
 
 // ------------------------------------------------------------------ where people are
 
-const KINDS: &[&str] = &["movie", "episode", "track", "audiobook"];
+const KINDS: &[&str] = &["movie", "episode", "track", "audiobook", "recording"];
 /// Past this share of the length, it counts as watched.
 const WATCHED_AT: f64 = 0.92;
 

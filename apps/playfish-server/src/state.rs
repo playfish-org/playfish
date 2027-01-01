@@ -112,6 +112,7 @@ impl AppState {
         };
         let analysis = crate::analysis::Analysis::start(config_dir.join("cache").join("previews"), db.clone());
         let transcoder: Transcoder = db::setting(&db, "transcoder").await?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+        let live = crate::livetv::Live::new(crate::livetv::secret(&db).await?);
         let path_map = crate::env("PATH_MAP").and_then(|m| m.split_once('=').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())));
         Ok(AppState(Arc::new(Inner {
             config_dir: config_dir.to_path_buf(),
@@ -133,7 +134,7 @@ impl AppState {
             transcoder: RwLock::new(transcoder),
             playing: Default::default(),
             analysis,
-            live: Default::default(),
+            live,
         })))
     }
 

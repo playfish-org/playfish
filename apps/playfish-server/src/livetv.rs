@@ -37,6 +37,9 @@ use tokio::sync::Mutex;
 const PLUTO_BOOT: &str = "https://boot.pluto.tv/v4/start";
 const PLUTO_API: &str = "https://api.pluto.tv/v2/channels";
 const PLEX_EPG: &str = "https://epg.provider.plex.tv";
+const TUBI: &str = "https://tubitv.com";
+/// Tubi's guide is asked for again after this (it gives two days of it).
+const TUBI_GUIDE_FOR: Duration = Duration::from_secs(3 * 3600);
 /// How long a lineup is kept before it's asked for again.
 const LINEUP_FOR: Duration = Duration::from_secs(6 * 3600);
 /// A lineup that failed is asked for again after this.
@@ -56,6 +59,7 @@ pub fn routes() -> Router<AppState> {
         .route("/livetv/favourites/{id}", put(add_favourite).delete(remove_favourite))
         .route("/livetv/play/{id}", get(play))
         .route("/livetv/hls", get(hls))
+        .route("/livetv/seg", get(seg))
         .route("/admin/livetv", get(get_settings).put(set_settings))
         .route("/admin/livetv/plex", axum::routing::post(plex_link).delete(plex_unlink))
         .route("/admin/livetv/plex/{pin}", get(plex_linked))
@@ -69,15 +73,20 @@ pub fn routes() -> Router<AppState> {
 pub struct Settings {
     pub pluto: bool,
     pub plex: bool,
+    pub tubi: bool,
+    /// Where recordings go (empty: the recordings folder in Playfish's config folder).
+    pub recordings: String,
+    /// Recordings leave out the ad breaks (Pluto TV's: its ads come from other addresses).
+    pub skip_ads: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { pluto: true, plex: true }
+        Settings { pluto: true, plex: true, tubi: true, recordings: String::new(), skip_ads: true }
     }
 }
 
-async fn settings(db: &sqlx::SqlitePool) -> AppResult<Settings> {
+pub async fn settings(db: &sqlx::SqlitePool) -> AppResult<Settings> {
     Ok(db::setting(db, "livetv").await?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
 }
 
@@ -95,12 +104,16 @@ async fn allowed(s: &AppState, u: &User) -> AppResult<()> {
 struct SettingsView {
     #[serde(flatten)]
     set: Settings,
+    /// Where recordings go now (the folder set, or the one in the config folder).
+    recordings_folder: String,
     /// A Plex account is linked (Plex's channels need one).
     plex_linked: bool,
 }
 
 async fn view(s: &AppState) -> AppResult<SettingsView> {
-    Ok(SettingsView { set: settings(&s.db).await?, plex_linked: plex_token(s).await.is_ok() })
+    let set = settings(&s.db).await?;
+    let recordings_folder = crate::recordings::folder(s, &set).display().to_string();
+    Ok(SettingsView { set, recordings_folder, plex_linked: plex_token(s).await.is_ok() })
 }
 
 async fn get_settings(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<SettingsView>> {
@@ -108,8 +121,12 @@ async fn get_settings(State(s): State<AppState>, CurrentUser(u): CurrentUser) ->
     Ok(Json(view(&s).await?))
 }
 
-async fn set_settings(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<Settings>) -> AppResult<Json<SettingsView>> {
+async fn set_settings(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(mut b): Json<Settings>) -> AppResult<Json<SettingsView>> {
     admin(&u)?;
+    b.recordings = b.recordings.trim().trim_end_matches('/').to_string();
+    if !b.recordings.is_empty() {
+        crate::recordings::check_folder(std::path::Path::new(&b.recordings)).await.map_err(|e| bad(format!("{}: {e}", b.recordings)))?;
+    }
     db::set_setting(&s.db, "livetv", &serde_json::to_string(&b).map_err(|e| AppError::Internal(e.into()))?).await?;
     *s.live.lineup.lock().await = None;
     Ok(Json(view(&s).await?))
@@ -224,6 +241,8 @@ struct PlutoGuide {
 }
 
 type PlexDay = (Instant, Arc<Vec<Program>>);
+/// Tubi's guide (it comes with its channels): when, and the programmes by channel id.
+type TubiGuide = (Instant, Arc<HashMap<String, Vec<Program>>>);
 
 /// Live TV's state: what the services said, kept a while.
 pub struct Live {
@@ -234,29 +253,87 @@ pub struct Live {
     boot: Mutex<Option<Boot>>,
     pluto_guide: Mutex<Option<PlutoGuide>>,
     plex_guide: std::sync::Mutex<HashMap<(String, String), PlexDay>>,
+    tubi_guide: Mutex<Option<TubiGuide>>,
+    /// A new lineup is being asked for, behind the one kept.
+    refreshing: std::sync::atomic::AtomicBool,
 }
 
 impl Default for Live {
     fn default() -> Self {
+        Live::new(rand::random())
+    }
+}
+
+/// The secret playlist addresses are signed with: kept, so those handed out before Playfish was
+/// restarted still work after it (a channel playing goes on playing).
+pub async fn secret(db: &sqlx::SqlitePool) -> anyhow::Result<[u8; 32]> {
+    let hex = db::setting(db, "livetv_secret").await?.unwrap_or_default();
+    let parsed: Option<Vec<u8>> =
+        (hex.len() == 64).then(|| (0..32).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)).collect::<Result<_, _>>().ok()).flatten();
+    if let Some(b) = parsed.and_then(|b| <[u8; 32]>::try_from(b).ok()) {
+        return Ok(b);
+    }
+    let b: [u8; 32] = rand::random();
+    db::set_setting(db, "livetv_secret", &b.iter().map(|x| format!("{x:02x}")).collect::<String>()).await?;
+    Ok(b)
+}
+
+impl Live {
+    pub fn new(secret: [u8; 32]) -> Self {
         Live {
             http: reqwest::Client::builder().user_agent(crate::USER_AGENT).timeout(Duration::from_secs(25)).build().expect("http client"),
-            secret: rand::random(),
+            secret,
             lineup: Mutex::new(None),
             boot: Mutex::new(None),
             pluto_guide: Mutex::new(None),
             plex_guide: Default::default(),
+            tubi_guide: Mutex::new(None),
+            refreshing: Default::default(),
         }
     }
 }
 
-/// The lineup: Pluto's channels, then Plex's not already there by name.
+/// Asks for the lineup when Playfish starts, and again as it gets old, so the guide never waits
+/// for the services (Tubi's takes seconds).
+pub fn start(s: AppState) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        loop {
+            if settings(&s.db).await.is_ok_and(|x| x.pluto || x.plex || x.tubi) {
+                let _ = fresh_lineup(&s).await;
+            }
+            tokio::time::sleep(LINEUP_FOR - Duration::from_secs(600)).await;
+        }
+    });
+}
+
+/// The lineup: the one kept, at once (asked for again behind it when it's old); else asked for now.
 async fn lineup(s: &AppState) -> AppResult<Arc<Vec<Channel>>> {
     let set = settings(&s.db).await?;
-    let mut g = s.live.lineup.lock().await;
-    if let Some(l) = g.as_ref()
-        && l.set == set
-        && l.at.elapsed() < if l.partial { RETRY_AFTER } else { LINEUP_FOR }
     {
+        let g = s.live.lineup.lock().await;
+        if let Some(l) = g.as_ref().filter(|l| l.set == set) {
+            let old = l.at.elapsed() >= if l.partial { RETRY_AFTER } else { LINEUP_FOR };
+            if old && !s.live.refreshing.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                let s2 = s.clone();
+                tokio::spawn(async move {
+                    let _ = fresh_lineup(&s2).await;
+                    s2.live.refreshing.store(false, std::sync::atomic::Ordering::SeqCst);
+                });
+            }
+            return Ok(l.channels.clone());
+        }
+    }
+    fresh_lineup(s).await
+}
+
+/// The lineup asked for now: Pluto's channels, then Plex's and Tubi's not already there by name.
+async fn fresh_lineup(s: &AppState) -> AppResult<Arc<Vec<Channel>>> {
+    let set = settings(&s.db).await?;
+    let started = Instant::now();
+    let mut g = s.live.lineup.lock().await;
+    // (Asked for by another while this waited: that one.)
+    if let Some(l) = g.as_ref().filter(|l| l.set == set && !l.partial && l.at >= started) {
         return Ok(l.channels.clone());
     }
     let mut all = vec![];
@@ -275,6 +352,15 @@ async fn lineup(s: &AppState) -> AppResult<Arc<Vec<Channel>>> {
             Ok(c) => all.extend(c),
             Err(e) => {
                 tracing::warn!("Live TV: Plex's channels: {e:#}");
+                partial = true;
+            }
+        }
+    }
+    if set.tubi {
+        match tubi_channels(s).await {
+            Ok(c) => all.extend(c),
+            Err(e) => {
+                tracing::warn!("Live TV: Tubi's channels: {e:#}");
                 partial = true;
             }
         }
@@ -348,8 +434,16 @@ async fn pluto_boot(s: &AppState, fresh: bool) -> anyhow::Result<(String, String
         return Ok((b.stitcher.clone(), b.params.clone(), b.token.clone()));
     }
     let device = device_id(s).await?;
+    let (stitcher, params, token, secs) = pluto_session(s, &device).await?;
+    *g = Some(Boot { until: Instant::now() + Duration::from_secs(secs * 9 / 10), stitcher: stitcher.clone(), params: params.clone(), token: token.clone() });
+    Ok((stitcher, params, token))
+}
+
+/// A new Pluto session for a client id: (stream server, its parameters, token, how long it lasts).
+/// Pluto plays one channel at a time in a session: a second one ends the first's stream.
+async fn pluto_session(s: &AppState, client: &str) -> anyhow::Result<(String, String, String, u64)> {
     let url = format!(
-        "{PLUTO_BOOT}?appName=web&appVersion={v}&deviceVersion={v}&deviceModel=server&deviceMake=playfish&deviceType=web&clientID={device}&clientModelNumber=1.0.0&serverSideAds=false",
+        "{PLUTO_BOOT}?appName=web&appVersion={v}&deviceVersion={v}&deviceModel=server&deviceMake=playfish&deviceType=web&clientID={client}&clientModelNumber=1.0.0&serverSideAds=false",
         v = env!("CARGO_PKG_VERSION")
     );
     let b: Value = s.live.http.get(url).send().await?.error_for_status()?.json().await?;
@@ -357,8 +451,7 @@ async fn pluto_boot(s: &AppState, fresh: bool) -> anyhow::Result<(String, String
     let params = str_of(&b, &["stitcherParams"]).unwrap_or_default();
     let token = str_of(&b, &["sessionToken"]).ok_or_else(|| anyhow::anyhow!("no session in Pluto's answer"))?;
     let secs = b.get("refreshInSec").and_then(Value::as_u64).unwrap_or(3600).clamp(300, 86_400);
-    *g = Some(Boot { until: Instant::now() + Duration::from_secs(secs * 9 / 10), stitcher: stitcher.clone(), params: params.clone(), token: token.clone() });
-    Ok((stitcher, params, token))
+    Ok((stitcher, params, token, secs))
 }
 
 async fn pluto_stream(s: &AppState, id: &str, fresh: bool) -> anyhow::Result<String> {
@@ -484,6 +577,129 @@ fn plex_program(m: &Value) -> Option<Program> {
     Some(Program { start, end, title, episode, summary: str_of(m, &["summary"]).unwrap_or_default(), rating: str_of(m, &["contentRating"]) })
 }
 
+// ------------------------------------------------------------------ Tubi
+
+/// Tubi's live channels: the ids on its Live page (by category), then what its guide says of them
+/// (name, picture, programmes for two days). Its guide is kept with them.
+async fn tubi_channels(s: &AppState) -> anyhow::Result<Vec<Channel>> {
+    let page = s.live.http.get(format!("{TUBI}/live")).send().await?.error_for_status()?.text().await?;
+    let cats = tubi_categories(&page).ok_or_else(|| anyhow::anyhow!("no channels on Tubi's Live page"))?;
+    let ids: Vec<String> = cats.iter().map(|(id, _)| id.clone()).collect();
+    let rows = tubi_rows(s, &ids).await?;
+    let category: HashMap<&str, &str> = cats.iter().map(|(id, c)| (id.as_str(), c.as_str())).collect();
+    let mut guide = HashMap::new();
+    let mut out = vec![];
+    for row in &rows {
+        let Some(cid) = row.get("content_id").and_then(|v| v.as_i64().map(|n| n.to_string()).or_else(|| v.as_str().map(String::from))) else { continue };
+        let Some(name) = str_of(row, &["title"]) else { continue };
+        let id = format!("tubi-{cid}");
+        guide.insert(id.clone(), row.get("programs").and_then(Value::as_array).map(|ps| ps.iter().filter_map(tubi_program).collect()).unwrap_or_default());
+        out.push(Channel {
+            logo: row.pointer("/images/thumbnail/0").and_then(Value::as_str).map(String::from),
+            category: category.get(cid.as_str()).map(|c| c.to_string()).unwrap_or_else(|| "Tubi".into()),
+            summary: str_of(row, &["description"]).unwrap_or_default(),
+            id,
+            source: "tubi",
+            number: None,
+            name,
+            upstream: cid,
+            grid: None,
+        });
+    }
+    out.sort_by_key(|c| c.name.to_lowercase());
+    *s.live.tubi_guide.lock().await = Some((Instant::now(), Arc::new(guide)));
+    Ok(out)
+}
+
+/// The channel ids on Tubi's Live page and each one's category, from the page's own data
+/// (`window.__data`: `epg.contentIdsByContainer`). Its lists of the moment (Featured, Recently
+/// Added, …) aren't categories.
+fn tubi_categories(page: &str) -> Option<Vec<(String, String)>> {
+    let at = page.find("window.__data")?;
+    let start = at + page[at..].find('{')?;
+    let end = start + page[start..].find("</script>")?;
+    let text = page[start..end].trim().trim_end_matches(';');
+    // (The page's data is JavaScript: "undefined" where JSON has null.)
+    let text = text.replace(":undefined", ":null").replace(",undefined", ",null").replace("[undefined", "[null");
+    let data: Value = serde_json::from_str(&text).ok()?;
+    let mut out: Vec<(String, String)> = vec![];
+    for c in data.pointer("/epg/contentIdsByContainer")?.as_array()? {
+        let name = str_of(c, &["name"]).unwrap_or_default();
+        let listing = matches!(name.as_str(), "Favorites" | "Recommended" | "Featured" | "Recently Added");
+        let name = if name == "Español" { "En Español".to_string() } else { name };
+        for id in c
+            .get("contents")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(String::from).or_else(|| v.as_i64().map(|n| n.to_string())))
+        {
+            match out.iter_mut().find(|(i, _)| *i == id) {
+                // (A category for one first seen in a list of the moment.)
+                Some((_, cat)) if cat.is_empty() && !listing => *cat = name.clone(),
+                Some(_) => {}
+                None => out.push((id, if listing { String::new() } else { name.clone() })),
+            }
+        }
+    }
+    for (_, cat) in out.iter_mut().filter(|(_, c)| c.is_empty()) {
+        *cat = "Tubi".into();
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// What Tubi's guide says of some channels (40 at a time).
+async fn tubi_rows(s: &AppState, ids: &[String]) -> anyhow::Result<Vec<Value>> {
+    let mut rows = vec![];
+    for batch in ids.chunks(40) {
+        let r: Value = s
+            .live
+            .http
+            .get(format!("{TUBI}/oz/epg/programming"))
+            .query(&[("platform", "web"), ("lookahead", "1"), ("content_id", &batch.join(","))])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        rows.extend(r.get("rows").and_then(Value::as_array).cloned().unwrap_or_default());
+    }
+    Ok(rows)
+}
+
+fn tubi_program(p: &Value) -> Option<Program> {
+    let title = str_of(p, &["title"])?;
+    Some(Program {
+        start: unix(&str_of(p, &["start_time"])?)?,
+        end: unix(&str_of(p, &["end_time"])?)?,
+        episode: str_of(p, &["episode_title"]).filter(|e| *e != title),
+        summary: str_of(p, &["description"]).unwrap_or_default(),
+        rating: p.pointer("/ratings/0/value").and_then(Value::as_str).map(String::from),
+        title,
+    })
+}
+
+/// Tubi's guide, asked for again when it's old.
+async fn tubi_guide(s: &AppState) -> anyhow::Result<Arc<HashMap<String, Vec<Program>>>> {
+    if let Some((at, g)) = s.live.tubi_guide.lock().await.as_ref()
+        && at.elapsed() < TUBI_GUIDE_FOR
+    {
+        return Ok(g.clone());
+    }
+    tubi_channels(s).await?;
+    Ok(s.live.tubi_guide.lock().await.as_ref().map(|(_, g)| g.clone()).unwrap_or_default())
+}
+
+/// A Tubi channel's stream: its address (with a token) from its guide, asked for now.
+async fn tubi_stream(s: &AppState, content_id: &str) -> anyhow::Result<String> {
+    let rows = tubi_rows(s, &[content_id.to_string()]).await?;
+    rows.first()
+        .and_then(|r| r.pointer("/video_resources/0/manifest/url"))
+        .and_then(Value::as_str)
+        .map(String::from)
+        .ok_or_else(|| anyhow::anyhow!("no stream in Tubi's guide"))
+}
+
 /// This Playfish, to the services: the same every time (a random id, made once).
 async fn device_id(s: &AppState) -> anyhow::Result<String> {
     if let Some(d) = db::setting(&s.db, "livetv_device").await?.filter(|d| d.len() == 36) {
@@ -497,6 +713,35 @@ async fn device_id(s: &AppState) -> anyhow::Result<String> {
 }
 
 // ------------------------------------------------------------------ the API
+
+/// A channel's name.
+pub async fn channel_name(s: &AppState, id: &str) -> anyhow::Result<String> {
+    let lineup = lineup(s).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    Ok(lineup.iter().find(|c| c.id == id).ok_or_else(|| anyhow::anyhow!("the channel isn't in the lineup now"))?.name.clone())
+}
+
+/// The address of a channel's stream (its list of qualities), for a recording: Pluto's in a session
+/// of the recording's own (`session`: one per recording), so recordings at the same time, and
+/// someone watching, don't end each other's streams. Pluto's streams are for browsers: they're
+/// asked for with a browser's user agent (`BROWSER`).
+pub async fn recording_stream(s: &AppState, id: &str, session: i64) -> anyhow::Result<String> {
+    let lineup = lineup(s).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let c = lineup.iter().find(|c| c.id == id).ok_or_else(|| anyhow::anyhow!("the channel isn't in the lineup now"))?;
+    match c.source {
+        "pluto" => {
+            // (This Playfish's id with the recording's number in its last part: a client of its own.)
+            let device = device_id(s).await?;
+            let client = format!("{}{:012x}", &device[..24], session as u64 & 0xffff_ffff_ffff);
+            let (stitcher, params, token, _) = pluto_session(s, &client).await?;
+            Ok(format!("{stitcher}/v2/stitch/hls/channel/{}/master.m3u8?{params}&jwt={token}&masterJWTPassthrough=true", c.upstream))
+        }
+        "tubi" => tubi_stream(s, &c.upstream).await,
+        _ => plex_stream(s, &c.upstream).await,
+    }
+}
+
+/// A browser's user agent (Pluto sends anything else an error clip).
+pub const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 #[derive(Serialize)]
 struct Channels {
@@ -542,6 +787,16 @@ async fn guide(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q):
             Err(e) => tracing::warn!("Live TV: Pluto TV's guide: {e:#}"),
         }
     }
+    if ids.iter().any(|i| i.starts_with("tubi-")) {
+        match tubi_guide(&s).await {
+            Ok(g) => {
+                for id in ids.iter().filter(|i| i.starts_with("tubi-")) {
+                    out.insert(id.to_string(), g.get(*id).map(|p| p.iter().filter(|p| within(p)).cloned().collect()).unwrap_or_default());
+                }
+            }
+            Err(e) => tracing::warn!("Live TV: Tubi's guide: {e:#}"),
+        }
+    }
     // Plex: each channel's days the window covers, a few at a time.
     let days: Vec<String> = {
         let mut d = vec![];
@@ -577,7 +832,7 @@ async fn guide(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q):
 
 async fn add_favourite(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>) -> AppResult<StatusCode> {
     allowed(&s, &u).await?;
-    if !(id.starts_with("pluto-") || id.starts_with("plex-")) || id.len() > 200 {
+    if !(id.starts_with("pluto-") || id.starts_with("plex-") || id.starts_with("tubi-")) || id.len() > 200 {
         return Err(bad("not a channel"));
     }
     sqlx::query("INSERT INTO livetv_favourites (user_id, channel_id, added_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
@@ -604,10 +859,12 @@ async fn play(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): 
     for fresh in [false, true] {
         let url = match c.source {
             "pluto" => pluto_stream(&s, &c.upstream, fresh).await,
+            "tubi" => tubi_stream(&s, &c.upstream).await,
             _ => plex_stream(&s, &c.upstream).await,
         }
         .map_err(|e| AppError::Internal(e.context(format!("{}'s stream", c.name))))?;
-        match fetch_playlist(&s, &url, &headers).await {
+        // (Tubi's video doesn't come to pages but its own: it comes through Playfish too.)
+        match fetch_playlist(&s, &url, &headers, c.source == "tubi").await {
             Ok(r) => return Ok(r),
             Err(e) => last = Some(e),
         }
@@ -620,6 +877,9 @@ async fn play(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): 
 struct HlsQ {
     u: String,
     s: String,
+    /// Everything in it through Playfish too (video, keys), not only playlists.
+    #[serde(default)]
+    all: Option<u8>,
 }
 
 /// One of a channel's playlists (a quality's, the subtitles'), through Playfish: only ones it handed out.
@@ -628,12 +888,29 @@ async fn hls(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): Q
     if !same(&sign(&s.live.secret, &q.u), &q.s) {
         return Err(AppError::Forbidden);
     }
-    fetch_playlist(&s, &q.u, &headers).await.map_err(AppError::Internal)
+    fetch_playlist(&s, &q.u, &headers, q.all == Some(1)).await.map_err(AppError::Internal)
+}
+
+/// A piece of video, or a key, through Playfish (for a service whose video only comes to its own
+/// pages): only ones it handed out.
+async fn seg(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): Query<HlsQ>, headers: axum::http::HeaderMap) -> AppResult<Response> {
+    allowed(&s, &u).await?;
+    if !same(&sign(&s.live.secret, &q.u), &q.s) {
+        return Err(AppError::Forbidden);
+    }
+    let mut req = s.live.http.get(&q.u);
+    if let Some(ua) = headers.get(header::USER_AGENT) {
+        req = req.header(header::USER_AGENT, ua);
+    }
+    let r = req.send().await.and_then(|r| r.error_for_status()).map_err(|e| AppError::Internal(e.into()))?;
+    let kind = r.headers().get(header::CONTENT_TYPE).cloned().unwrap_or(axum::http::HeaderValue::from_static("application/octet-stream"));
+    let body = r.bytes().await.map_err(|e| AppError::Internal(e.into()))?;
+    Ok(([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, max-age=60"))], body).into_response())
 }
 
 /// A playlist, fetched for the viewer: with their browser's user agent (Pluto's streams are for
 /// browsers, and send an error clip to anything else; the video then comes to that browser).
-async fn fetch_playlist(s: &AppState, url: &str, viewer: &axum::http::HeaderMap) -> anyhow::Result<Response> {
+async fn fetch_playlist(s: &AppState, url: &str, viewer: &axum::http::HeaderMap, all: bool) -> anyhow::Result<Response> {
     let mut req = s.live.http.get(url);
     if let Some(ua) = viewer.get(header::USER_AGENT) {
         req = req.header(header::USER_AGENT, ua);
@@ -643,18 +920,20 @@ async fn fetch_playlist(s: &AppState, url: &str, viewer: &axum::http::HeaderMap)
     let r = r.error_for_status()?;
     let body = r.text().await?;
     anyhow::ensure!(body.trim_start().starts_with("#EXTM3U"), "not a playlist");
-    let out = rewrite(&body, &base, |u| sign(&s.live.secret, u));
+    let out = rewrite(&body, &base, all, |u| sign(&s.live.secret, u));
     Ok(([(header::CONTENT_TYPE, "application/vnd.apple.mpegurl"), (header::CACHE_CONTROL, "no-store")], out).into_response())
 }
 
 /// A playlist with its addresses made whole: playlists through Playfish (signed), the rest
-/// (video, keys) straight from the service.
-fn rewrite(body: &str, base: &Url, sign: impl Fn(&str) -> String) -> String {
+/// (video, keys) straight from the service, or through Playfish too (`all`).
+fn rewrite(body: &str, base: &Url, all: bool, sign: impl Fn(&str) -> String) -> String {
     let fix = |u: &str| -> String {
         let Ok(abs) = base.join(u) else { return u.to_string() };
+        let a = abs.as_str();
         if abs.path().ends_with(".m3u8") {
-            let a = abs.as_str();
-            format!("/api/livetv/hls?u={}&s={}", encode(a), sign(a))
+            format!("/api/livetv/hls?u={}&s={}{}", encode(a), sign(a), if all { "&all=1" } else { "" })
+        } else if all {
+            format!("/api/livetv/seg?u={}&s={}", encode(a), sign(a))
         } else {
             abs.to_string()
         }
@@ -713,7 +992,12 @@ mod tests {
     fn playlists_through_playfish_the_rest_straight() {
         let base = Url::parse("https://stitcher.example/v2/stitch/hls/channel/abc/master.m3u8?jwt=x").unwrap();
         let body = "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,URI=\"subtitle/en/playlist.m3u8?sid=1\",LANGUAGE=\"en\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\n1042180/playlist.m3u8?sid=1\n\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://cdn.example/key\"\nhttps://cdn.example/seg1.ts\n";
-        let out = rewrite(body, &base, |_| "SIG".into());
+        let out = rewrite(body, &base, false, |_| "SIG".into());
+        // (Everything through Playfish: the video and the key too.)
+        let all = rewrite(body, &base, true, |_| "SIG".into());
+        assert!(all.lines().nth(3).unwrap().ends_with("&s=SIG&all=1"));
+        assert_eq!(all.lines().nth(5).unwrap(), "#EXT-X-KEY:METHOD=AES-128,URI=\"/api/livetv/seg?u=https%3A%2F%2Fcdn.example%2Fkey&s=SIG\"");
+        assert_eq!(all.lines().nth(6).unwrap(), "/api/livetv/seg?u=https%3A%2F%2Fcdn.example%2Fseg1.ts&s=SIG");
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(
             lines[1],
@@ -722,6 +1006,18 @@ mod tests {
         assert_eq!(lines[3], "/api/livetv/hls?u=https%3A%2F%2Fstitcher.example%2Fv2%2Fstitch%2Fhls%2Fchannel%2Fabc%2F1042180%2Fplaylist.m3u8%3Fsid%3D1&s=SIG");
         assert_eq!(lines[5], "#EXT-X-KEY:METHOD=AES-128,URI=\"https://cdn.example/key\"");
         assert_eq!(lines[6], "https://cdn.example/seg1.ts");
+    }
+
+    #[test]
+    fn tubis_live_page() {
+        let page = r#"<script>window.__data={"user":{"pic":undefined},"epg":{"contentIdsByContainer":[{"name":"Featured","contents":["400000116"]},{"name":"Sports On Now","contents":["400000116","400000081"]},{"name":"Español","contents":[400000200]}]}};</script>"#;
+        assert_eq!(
+            tubi_categories(page).unwrap(),
+            [("400000116".to_string(), "Sports On Now".to_string()), ("400000081".into(), "Sports On Now".into()), ("400000200".into(), "En Español".into())]
+        );
+        let p = serde_json::json!({"title": "Games of the Night", "episode_title": "Dec 30 - Games of the Night", "start_time": "2026-12-31T23:00:37Z", "end_time": "2027-01-01T00:09:51Z", "ratings": [{"value": "TV-G"}]});
+        let p = tubi_program(&p).unwrap();
+        assert_eq!((p.episode.as_deref(), p.rating.as_deref(), p.end - p.start), (Some("Dec 30 - Games of the Night"), Some("TV-G"), 4154));
     }
 
     #[test]

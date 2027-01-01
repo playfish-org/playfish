@@ -61,7 +61,7 @@ export interface Status {
 /** A Live TV channel (Pluto TV's or Plex's). */
 export interface LiveChannel {
   id: string;   // "pluto-…" | "plex-…"
-  source: "pluto" | "plex";
+  source: "pluto" | "plex" | "tubi";
   number: number | null;   // the service's channel number (Pluto's)
   name: string;
   logo: string | null;
@@ -82,9 +82,25 @@ export interface LiveProgram {
 export interface LiveTvSettings {
   pluto: boolean;
   plex: boolean;
+  tubi: boolean;
+  recordings: string;   // where recordings go ("": the recordings folder in Playfish's config folder)
+  skip_ads: boolean;   // recordings leave out the ad breaks (Pluto TV's)
+  recordings_folder: string;   // where they go now
   plex_linked: boolean;   // Plex's channels need a Plex account, linked at plex.tv/link
 }
-export type PlayKind = "movie" | "episode" | "track" | "audiobook";
+
+/** A programme, to be reminded of or recorded. */
+export interface ProgramRef { channel_id: string; start: number; end: number; title: string; episode: string | null; summary: string }
+export interface LiveReminder { id: number; channel_id: string; channel_name: string; start: number; end: number; title: string; episode: string | null }
+export interface Recording {
+  id: number; channel_id: string; channel_name: string; start: number; end: number; title: string; episode: string | null; summary: string;
+  status: "scheduled" | "recording" | "done" | "failed";
+  size: number | null;
+  error: string | null;   // why it failed, or a note (the stream dropped and was picked up again)
+}
+export type PlayKind = "movie" | "episode" | "track" | "audiobook" | "recording";
+/** What the video player plays. */
+export type VideoKind = "movie" | "episode" | "recording";
 /** Blofish's library, or Playfish's own folders. */
 export type LibrarySource = "blofish" | "local";
 /** A library of Playfish's own: a name, a kind and media folders on the server. */
@@ -231,7 +247,15 @@ export const api = {
   liveGuide: (ids: string[], from: number, to: number) => get<Record<string, LiveProgram[]>>(`/livetv/guide?ids=${ids.map(encodeURIComponent).join(",")}&from=${from}&to=${to}`),
   liveFavourite: (id: string, on: boolean) => request<void>(on ? "PUT" : "DELETE", `/livetv/favourites/${encodeURIComponent(id)}`),
   liveTvSettings: () => get<LiveTvSettings>("/admin/livetv"),
-  setLiveTv: (pluto: boolean, plex: boolean) => request<LiveTvSettings>("PUT", "/admin/livetv", { pluto, plex }),
+  setLiveTv: (s: Pick<LiveTvSettings, "pluto" | "plex" | "tubi" | "recordings" | "skip_ads">) => request<LiveTvSettings>("PUT", "/admin/livetv", s),
+  liveReminders: () => get<LiveReminder[]>("/livetv/reminders"),
+  addReminder: (p: ProgramRef) => request<LiveReminder>("POST", "/livetv/reminders", p),
+  removeReminder: (id: number) => request<void>("DELETE", `/livetv/reminders/${id}`),
+  recordings: () => get<Recording[]>("/livetv/recordings"),
+  recording: (id: number) => get<Recording>(`/livetv/recordings/${id}`),
+  addRecording: (p: ProgramRef) => request<Recording>("POST", "/livetv/recordings", p),
+  removeRecording: (id: number) => request<void>("DELETE", `/livetv/recordings/${id}`),
+  stopRecording: (id: number) => request<Recording>("POST", `/livetv/recordings/${id}/stop`),
   plexLink: () => request<{ id: number; code: string }>("POST", "/admin/livetv/plex"),
   plexLinked: (pin: number) => get<LiveTvSettings>(`/admin/livetv/plex/${pin}`),
   plexUnlink: () => request<LiveTvSettings>("DELETE", "/admin/livetv/plex"),
@@ -260,9 +284,9 @@ export const api = {
   deleteProfile: (id: number) => request<Profile[]>("DELETE", `/profiles/${id}`),
   switchProfile: (id: number, pin: string) => request<void>("POST", `/profiles/${id}/switch`, { pin }),
   nextUp: () => get<NextUp[]>("/next-up"),
-  markers: (kind: "movie" | "episode", id: number) => get<Markers>(`/markers/${kind}/${id}`),
+  markers: (kind: VideoKind, id: number) => get<Markers>(`/markers/${kind}/${id}`),
   /** The timeline's thumbnails, or null while they're being made. */
-  previews: async (kind: "movie" | "episode", id: number): Promise<PreviewManifest | null> => {
+  previews: async (kind: VideoKind, id: number): Promise<PreviewManifest | null> => {
     const r = await fetch(`/api/previews/${kind}/${id}`, { credentials: "include" });
     return r.status === 200 ? ((await r.json()) as PreviewManifest) : null;
   },
@@ -270,13 +294,13 @@ export const api = {
   continueWatching: () => get<Progress[]>("/progress"),
   allProgress: () => get<Progress[]>("/progress/all"),
   progress: (kind: PlayKind, id: number) => get<Progress | null>(`/progress/${kind}/${id}`),
-  playback: (kind: "movie" | "episode", id: number, start: number, caps: Caps, choice: Choice) =>
+  playback: (kind: VideoKind, id: number, start: number, caps: Caps, choice: Choice) =>
     request<PlaybackInfo>("POST", `/playback/${kind}/${id}`, {
       start,
       caps,
       choice: { audio: choice.audio, subtitle: choice.subtitle?.startsWith("e") ? Number(choice.subtitle.slice(1)) : null, quality: choice.quality },
     }),
-  tracks: (kind: "movie" | "episode", id: number) => get<Tracks>(`/tracks/${kind}/${id}`),
+  tracks: (kind: VideoKind, id: number) => get<Tracks>(`/tracks/${kind}/${id}`),
   prefs: () => get<Prefs>("/prefs"),
   setPrefs: (p: Prefs) => request<Prefs>("PUT", "/prefs", p),
   stopHls: (session: string) => fetch(`/api/hls/${session}`, { method: "DELETE", credentials: "include", keepalive: true }).catch(() => undefined),

@@ -9,7 +9,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loading, Spinner } from "@libfish/web/components/ui";
 import { episodeCode, errorMessage } from "@libfish/web/lib/format";
-import { api, QUALITIES, type Caps, type Choice, type Markers, type PlaybackInfo, type Prefs, type PreviewManifest, type SaveProgress, type Tracks } from "./api";
+import { api, QUALITIES, type VideoKind, type Caps, type Choice, type Markers, type PlaybackInfo, type Prefs, type PreviewManifest, type SaveProgress, type Tracks } from "./api";
 import { browserCaps, nativeHls } from "./caps";
 import { bridge } from "./tv";
 import { clock, NO_POSTER } from "./shared";
@@ -35,25 +35,33 @@ export default function Player() {
   const seriesId = Number(search.get("series")) || null;
   const isMovie = kind === "movie";
   const isEpisode = kind === "episode";
+  // (A Live TV recording plays as a film does.)
+  const isRecording = kind === "recording";
+  const vkind: VideoKind = isMovie ? "movie" : isRecording ? "recording" : "episode";
   const movie = useQuery({ queryKey: ["movie", n], queryFn: () => api.movie(n), enabled: isMovie });
   const episode = useQuery({ queryKey: ["episode", n], queryFn: () => api.episode(n), enabled: isEpisode });
+  const recording = useQuery({ queryKey: ["recording", n], queryFn: () => api.recording(n), enabled: isRecording });
   const sid = seriesId ?? episode.data?.series_id ?? null;
   const series = useQuery({ queryKey: ["series", sid], queryFn: () => api.seriesDetail(sid!), enabled: isEpisode && !!sid });
-  const saved = useQuery({ queryKey: ["progress", kind, n], queryFn: () => api.progress(isMovie ? "movie" : "episode", n), staleTime: 0, enabled: isMovie || isEpisode });
+  const saved = useQuery({ queryKey: ["progress", kind, n], queryFn: () => api.progress(vkind, n), staleTime: 0, enabled: isMovie || isEpisode || isRecording });
   const playlistId = Number(search.get("playlist")) || null;
   const pos = Number(search.get("pos") ?? -1);
   const playlist = useQuery({ queryKey: ["playlist", playlistId], queryFn: () => api.playlist(playlistId!), enabled: !!playlistId });
-  const tracks = useQuery({ queryKey: ["tracks", kind, n], queryFn: () => api.tracks(isMovie ? "movie" : "episode", n), enabled: isMovie || isEpisode, retry: false });
+  const tracks = useQuery({ queryKey: ["tracks", kind, n], queryFn: () => api.tracks(vkind, n), enabled: isMovie || isEpisode || isRecording, retry: false });
   const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs });
 
-  if (!isMovie && !isEpisode) return <Navigate to="/" replace />;
-  const details = isMovie ? movie : episode;
+  if (!isMovie && !isEpisode && !isRecording) return <Navigate to="/" replace />;
+  const details = isMovie ? movie : isRecording ? recording : episode;
   if (details.isPending || saved.isPending || tracks.isPending || prefs.isPending || (isEpisode && !!sid && series.isPending)) return <div className="pf-player"><Loading /></div>;
   if (details.isError) return <div className="pf-player"><div className="pf-player-msg">Couldn't load this: {String(details.error)}</div></div>;
 
   let meta: SaveProgress & { title: string; subtitle: string };
   let next: Next | null = null;
-  if (isMovie) {
+  if (isRecording) {
+    const rec = recording.data!;
+    const day = new Date(rec.start * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    meta = { position: 0, duration: 0, title: rec.title, subtitle: [rec.episode, `${rec.channel_name}, ${day}`].filter(Boolean).join(" · "), poster_url: null, series_id: null };
+  } else if (isMovie) {
     const m = movie.data!;
     meta = { position: 0, duration: 0, title: m.title, subtitle: m.year ? String(m.year) : "", poster_url: m.poster_url, series_id: null };
   } else {
@@ -81,7 +89,7 @@ export default function Player() {
   return (
     <Video
       key={`${kind}:${n}`}
-      kind={isMovie ? "movie" : "episode"}
+      kind={vkind}
       id={n}
       start={start}
       meta={meta}
@@ -214,7 +222,7 @@ function Video({
   prefs,
   initial,
 }: {
-  kind: "movie" | "episode";
+  kind: VideoKind;
   id: number;
   start: number;
   meta: SaveProgress & { title: string; subtitle: string };

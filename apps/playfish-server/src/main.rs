@@ -27,6 +27,7 @@ mod lists;
 mod local;
 mod playing;
 mod profiles;
+mod recordings;
 mod source;
 mod state;
 mod static_files;
@@ -55,6 +56,8 @@ async fn main() -> anyhow::Result<()> {
     let pool = db::connect(&config_dir).await?;
     let state = state::AppState::new(pool, &config_dir).await?;
     library::start(state.clone());
+    recordings::start(state.clone());
+    livetv::start(state.clone());
     {
         let s = state.clone();
         tokio::spawn(async move { s.test_gpus().await });

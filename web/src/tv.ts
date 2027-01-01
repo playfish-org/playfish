@@ -17,6 +17,8 @@ configureRemote({
   player: ".pf-player",
   startOnPrimary: ".pf-detail-tv",
   noScroll: ".pf-home-tv",
+  // (Live TV's guide goes back to the channel watched last itself.)
+  ownFocus: ".pf-live",
 });
 motionKey("playfish.motion");
 

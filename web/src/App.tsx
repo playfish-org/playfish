@@ -37,6 +37,8 @@ const BlofishPages = lazy(() => import("./Explore"));
 // Live TV (fetched when first opened).
 const LiveGuide = lazy(() => import("./LiveTv").then((m) => ({ default: m.LiveGuide })));
 const LivePlayer = lazy(() => import("./LiveTv").then((m) => ({ default: m.LivePlayer })));
+const RecordingsPage = lazy(() => import("./LiveTv").then((m) => ({ default: m.RecordingsPage })));
+const LiveReminders = lazy(() => import("./LiveTv").then((m) => ({ default: m.LiveReminders })));
 const EXPLORE_PATH = "/blofish/discover";
 const DOWNLOADS_PATH = "/blofish/downloads";
 
@@ -64,6 +66,13 @@ export default function App() {
   // Explore and Downloads come with a Blofish.
   const blofish = s.source === "blofish";
   return (
+    <>
+      {/* A reminder's pop-up, on any page (Live TV). */}
+      {s.live_tv && (
+        <Suspense fallback={null}>
+          <LiveReminders />
+        </Suspense>
+      )}
     <Routes>
       <Route path="/who" element={<ProfilePicker />} />
       <Route path="/play/:kind/:id" element={<Player />} />
@@ -81,6 +90,7 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="/library/:slug" element={<LibraryPage />} />
         {s.live_tv && <Route path="/live" element={<LiveGuide />} />}
+        {s.live_tv && <Route path="/live/recordings" element={<RecordingsPage />} />}
         <Route path="/movie/:id" element={<MoviePage />} />
         <Route path="/series/:id" element={<SeriesPage />} />
         <Route path="/artist/:id" element={<ArtistPage />} />
@@ -101,6 +111,7 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    </>
   );
 }
 

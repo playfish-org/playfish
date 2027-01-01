@@ -159,8 +159,9 @@ function LiveTvPanel() {
         Free channels paid for by ads, with a guide. The lineup is the one for the country Playfish's server is in. Profiles with an age limit don't have Live TV
         (channels have no age rating).
       </p>
-      <Toggle checked={v.pluto} onChange={(on) => void save(() => api.setLiveTv(on, v.plex))} label="Pluto TV: hundreds of channels, no account needed" />
-      <Toggle checked={v.plex} onChange={(on) => void save(() => api.setLiveTv(v.pluto, on))} label="Plex's free channels: needs a Plex account (free), linked here" />
+      <Toggle checked={v.pluto} onChange={(on) => void save(() => api.setLiveTv({ ...v, pluto: on }))} label="Pluto TV: hundreds of channels, no account needed" />
+      <Toggle checked={v.tubi} onChange={(on) => void save(() => api.setLiveTv({ ...v, tubi: on }))} label="Tubi: its live channels (news, sports and more), no account needed" />
+      <Toggle checked={v.plex} onChange={(on) => void save(() => api.setLiveTv({ ...v, plex: on }))} label="Plex's free channels: needs a Plex account (free), linked here" />
       {v.plex &&
         (v.plex_linked ? (
           <p className="small">
@@ -186,7 +187,38 @@ function LiveTvPanel() {
             </Button>
           </p>
         ))}
+      <Toggle
+        checked={v.skip_ads}
+        onChange={(on) => void save(() => api.setLiveTv({ ...v, skip_ads: on }))}
+        label="Leave out ad breaks in recordings (Pluto TV's and Tubi's; Plex's where they're marked)"
+      />
+      <RecordingsFolder v={v} save={save} />
       {error && <div className="form-error">{error}</div>}
     </section>
+  );
+}
+
+/** Where recordings go: a folder Playfish's container can write to (empty: the one in its config folder). */
+function RecordingsFolder({ v, save }: { v: LiveTvSettings; save: (f: () => Promise<LiveTvSettings>) => Promise<void> }) {
+  const [folder, setFolder] = useState(v.recordings);
+  return (
+    <form
+      className="pf-rec-folder"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(() => api.setLiveTv({ ...v, recordings: folder }));
+      }}
+    >
+      <label className="field">
+        <span className="field-label">Recordings folder</span>
+        <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={v.recordings_folder} spellCheck={false} />
+        <span className="muted small">
+          Now: <code>{v.recordings_folder}</code>. A folder in Playfish's container it can write to; empty for the one in its config folder. An hour is about 1–2 GB.
+        </span>
+      </label>
+      <Button size="sm" type="submit" disabled={folder.trim() === v.recordings}>
+        Save
+      </Button>
+    </form>
   );
 }
