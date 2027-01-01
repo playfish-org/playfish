@@ -13,7 +13,8 @@
 //! client's address and key, and to take service keys only from 127.0.0.1, whatever its own
 //! settings say (a Blofish moved into Playfish keeps the addresses of its old containers).
 //! PLAYFISH_TORRENT_PORT sets the port peers connect to (6881), and PLAYFISH_MOUNT_URL where the
-//! optional network-share container is.
+//! optional network-share container is. PLAYFISH_TORRENT_URL (with _API_KEY) uses a torrent client
+//! in another container instead of the built-in one.
 
 use anyhow::Context;
 use sqlx::SqlitePool;
@@ -41,7 +42,8 @@ pub struct BuiltIn {
     /// Where Playfish reaches Blofish (http://127.0.0.1:<port>).
     pub url: String,
     blofish: Part,
-    torrent: Part,
+    /// None: an outside torrent client (PLAYFISH_TORRENT_URL).
+    torrent: Option<Part>,
 }
 
 /// One of the two, running: how to stop it, and its task.
@@ -69,23 +71,36 @@ impl Part {
 }
 
 /// Starts the torrent client, then Blofish, each on a port of its own on 127.0.0.1.
+///
+/// With PLAYFISH_TORRENT_URL, the torrent client is another container instead (blofish-torrent, at
+/// that address, with its key in PLAYFISH_TORRENT_API_KEY): where its traffic has to leave from an
+/// address of its own, e.g. one the router sends through a VPN.
 pub async fn start(config_dir: &Path) -> anyhow::Result<BuiltIn> {
     let dir = config_dir.join("downloads");
 
-    let torrent_listener = TcpListener::bind("127.0.0.1:0").await.context("the torrent client's port")?;
-    let torrent_addr = torrent_listener.local_addr()?;
-    let mut torrent = blofish_torrent::Config::built_in(dir.join("torrent"), torrent_addr)?;
-    // PLAYFISH_TORRENT_PORT: the port peers connect to (else BLOFISH_TORRENT_LISTEN_PORT, 6881).
-    if let Some(port) = crate::env("TORRENT_PORT") {
-        torrent.listen_port = port.trim().parse().context("PLAYFISH_TORRENT_PORT must be a port number")?;
-    }
-    let torrent_key = torrent.api_key.clone().unwrap_or_default();
-    let torrent = Part::spawn("torrent client", |stopped| blofish_torrent::run(torrent, torrent_listener, until(stopped)));
+    let (torrent_url, torrent_key, torrent) = match crate::env("TORRENT_URL") {
+        Some(url) => {
+            let key = crate::env("TORRENT_API_KEY").context("PLAYFISH_TORRENT_URL needs PLAYFISH_TORRENT_API_KEY: the torrent client's key")?;
+            (url.trim().trim_end_matches('/').to_string(), key.trim().to_string(), None)
+        }
+        None => {
+            let listener = TcpListener::bind("127.0.0.1:0").await.context("the torrent client's port")?;
+            let addr = listener.local_addr()?;
+            let mut torrent = blofish_torrent::Config::built_in(dir.join("torrent"), addr)?;
+            // PLAYFISH_TORRENT_PORT: the port peers connect to (else BLOFISH_TORRENT_LISTEN_PORT, 6881).
+            if let Some(port) = crate::env("TORRENT_PORT") {
+                torrent.listen_port = port.trim().parse().context("PLAYFISH_TORRENT_PORT must be a port number")?;
+            }
+            let key = torrent.api_key.clone().unwrap_or_default();
+            let part = Part::spawn("torrent client", |stopped| blofish_torrent::run(torrent, listener, until(stopped)));
+            (format!("http://{addr}"), key, Some(part))
+        }
+    };
 
     let blofish_listener = TcpListener::bind("127.0.0.1:0").await.context("Blofish's port")?;
     let blofish_addr = blofish_listener.local_addr()?;
     let mut given = HashMap::from([
-        ("TORRENT_URL".to_string(), format!("http://{torrent_addr}")),
+        ("TORRENT_URL".to_string(), torrent_url.clone()),
         ("TORRENT_API_KEY".to_string(), torrent_key),
         ("SERVICE_KEY_FROM".to_string(), "127.0.0.1".to_string()),
     ]);
@@ -98,7 +113,8 @@ pub async fn start(config_dir: &Path) -> anyhow::Result<BuiltIn> {
     let options = blofish_server::Options { config_dir: dir.join("blofish"), given };
     let blofish = Part::spawn("Blofish", |stopped| blofish_server::run(options, blofish_listener, until(stopped)));
 
-    tracing::info!("downloading built in: Blofish at {blofish_addr}, its torrent client at {torrent_addr} (data: {})", dir.display());
+    let outside = if torrent.is_some() { "" } else { " (outside Playfish)" };
+    tracing::info!("downloading built in: Blofish at {blofish_addr}, its torrent client at {torrent_url}{outside} (data: {})", dir.display());
     Ok(BuiltIn { url: format!("http://{blofish_addr}"), blofish, torrent })
 }
 
@@ -106,7 +122,9 @@ impl BuiltIn {
     /// Stops Blofish, then its torrent client (which saves its torrents), each given a while.
     pub async fn stop(self) {
         self.blofish.stop("Blofish", BLOFISH_GRACE).await;
-        self.torrent.stop("torrent client", TORRENT_GRACE).await;
+        if let Some(t) = self.torrent {
+            t.stop("torrent client", TORRENT_GRACE).await;
+        }
     }
 }
 
