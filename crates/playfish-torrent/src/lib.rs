@@ -30,10 +30,11 @@ pub struct Config {
     pub listen_port: u16,
 }
 
-/// `name` (BLOFISH_…), or its ARGUS_… spelling from before the rename.
+/// `name` (BLOFISH_…), or its PLAYFISH_… spelling (as playfish-torrent), or its ARGUS_… one from
+/// before the rename.
 fn env(name: &str) -> Option<String> {
-    let old = name.replacen("BLOFISH_", "ARGUS_", 1);
-    std::env::var(name).or_else(|_| std::env::var(old)).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    let names = [name.replacen("BLOFISH_", "PLAYFISH_", 1), name.to_string(), name.replacen("BLOFISH_", "ARGUS_", 1)];
+    names.iter().find_map(|n| std::env::var(n).ok()).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
 }
 
 impl Config {
