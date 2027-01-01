@@ -100,14 +100,12 @@ function AccountFields({ firstAdmin, username, setUsername, password, setPasswor
 }
 
 /**
- * First-run setup: where the library comes from (Playfish's own media folders, or a Blofish),
- * and the first admin account.
+ * First-run setup: whether Playfish finds and downloads titles too (Blofish, built in) or only
+ * plays the media folders given, the folders, and the first admin account.
  */
-export function Setup({ suggestedUrl, firstAdmin, tmdbKeyGiven }: { suggestedUrl: string; firstAdmin: boolean; tmdbKeyGiven: boolean }) {
-  const [source, setSource] = useState<LibrarySource>("local");
+export function Setup({ firstAdmin, tmdbKeyGiven, downloadsTmdbKeyGiven }: { firstAdmin: boolean; tmdbKeyGiven: boolean; downloadsTmdbKeyGiven: boolean }) {
+  const [mode, setMode] = useState<"local" | "builtin">("local");
   const [chosen, setChosen] = useState(false);
-  const [url, setUrl] = useState(suggestedUrl);
-  const [key, setKey] = useState("");
   const [folders, setFolders] = useState({ movie: "", tv: "", music: "" });
   const [tmdb, setTmdb] = useState("");
   const [username, setUsername] = useState("");
@@ -117,15 +115,12 @@ export function Setup({ suggestedUrl, firstAdmin, tmdbKeyGiven }: { suggestedUrl
     .filter((k) => folders[k].trim())
     .map((k) => ({ name: LIBRARY_NAME[k], kind: k, folders: [folders[k].trim()] }));
   const { busy, error, submit } = useSubmit(() =>
-    api.setup(
-      source === "blofish"
-        ? { source, blofish_url: url.trim(), api_key: key.trim(), username: username.trim(), password }
-        : { source, libraries, tmdb_api_key: tmdb.trim() || undefined, username: username.trim(), password },
-    ),
+    api.setup({ source: mode, libraries, tmdb_api_key: tmdb.trim() || undefined, username: username.trim(), password }),
   );
   const account = username.trim() && password && (!firstAdmin || again === password);
-  const ready = account && (source === "blofish" ? url.trim() && key.trim() : libraries.length > 0);
+  const ready = account && libraries.length > 0;
   const fields = { firstAdmin, username, setUsername, password, setPassword, again, setAgain };
+  const askTmdb = mode === "builtin" ? !downloadsTmdbKeyGiven : !tmdbKeyGiven;
 
   if (!chosen) {
     return (
@@ -133,20 +128,22 @@ export function Setup({ suggestedUrl, firstAdmin, tmdbKeyGiven }: { suggestedUrl
         <div className="auth-card">
           <Brand line="Plays your movies, series and music" />
           <h1>Set up Playfish</h1>
-          <p className="muted">Where should Playfish's library come from?</p>
+          <p className="muted">Should Playfish also find and download new titles?</p>
           <div className="pf-modes">
-            <label className={source === "local" ? "pf-mode on" : "pf-mode"}>
-              <input type="radio" name="source" checked={source === "local"} onChange={() => setSource("local")} />
+            <label className={mode === "local" ? "pf-mode on" : "pf-mode"}>
+              <input type="radio" name="mode" checked={mode === "local"} onChange={() => setMode("local")} />
               <span>
-                <strong>My media folders</strong>
-                <span className="muted small">Playfish finds the movies, series and music in folders on this server.</span>
+                <strong>Just play my media</strong>
+                <span className="muted small">Playfish plays the movies, series and music in folders on this server.</span>
               </span>
             </label>
-            <label className={source === "blofish" ? "pf-mode on" : "pf-mode"}>
-              <input type="radio" name="source" checked={source === "blofish"} onChange={() => setSource("blofish")} />
+            <label className={mode === "builtin" ? "pf-mode on" : "pf-mode"}>
+              <input type="radio" name="mode" checked={mode === "builtin"} onChange={() => setMode("builtin")} />
               <span>
-                <strong>Blofish</strong>
-                <span className="muted small">Playfish plays the library Blofish keeps (Blofish finds, downloads and sorts it).</span>
+                <strong>Find and download titles too</strong>
+                <span className="muted small">
+                  Playfish also finds new movies, series and music, lets people ask for them, downloads them and files them in your folders.
+                </span>
               </span>
             </label>
           </div>
@@ -162,50 +159,35 @@ export function Setup({ suggestedUrl, firstAdmin, tmdbKeyGiven }: { suggestedUrl
     <div className="auth-shell">
       <form className="auth-card" onSubmit={(e) => void submit(e)}>
         <Brand line="Plays your movies, series and music" />
-        {source === "blofish" ? (
-          <>
-            <h1>Connect to Blofish</h1>
-            <p className="muted">
-              Playfish plays the library Blofish keeps. In Blofish, make a service key under Settings → Users → API keys.{" "}
-              {firstAdmin ? "Then make Playfish's first admin account: you add everyone else in Playfish, under Users." : "Then sign in as one of Playfish's admins."}
-            </p>
-            <label className="field">
-              <span className="field-label">Blofish's address</span>
-              <input value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false} placeholder="http://blofish:7979" />
-            </label>
-            <label className="field">
-              <span className="field-label">API key</span>
-              <input value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off" placeholder="bfk_…" className="mono" />
-            </label>
-          </>
-        ) : (
-          <>
-            <h1>Your media folders</h1>
-            <p className="muted">
-              The folders on this server (as Playfish's container sees them) that hold your movies, series and music. Leave out what you don't have; you can add
-              more libraries later, under Libraries.
-            </p>
-            <FolderField label="Movies" value={folders.movie} onChange={(v) => setFolders({ ...folders, movie: v })} hint="A folder per movie, or the videos themselves" />
-            <FolderField label="Series" value={folders.tv} onChange={(v) => setFolders({ ...folders, tv: v })} hint="A folder per series, its episodes named S01E01 and so on" />
-            <FolderField label="Music" value={folders.music} onChange={(v) => setFolders({ ...folders, music: v })} hint="A folder per artist or per album" />
-            {!tmdbKeyGiven && (
-              <label className="field">
-                <span className="field-label">TMDB API key (optional)</span>
-                <input value={tmdb} onChange={(e) => setTmdb(e.target.value)} spellCheck={false} autoComplete="off" className="mono" />
-                <small className="muted">
-                  For posters, descriptions and age ratings: free from themoviedb.org (Settings → API). Without one, titles go by their file names, with a frame from
-                  each video as its picture.
-                </small>
-              </label>
-            )}
-          </>
+        <h1>Your media folders</h1>
+        <p className="muted">
+          {mode === "builtin"
+            ? "The folders on this server (as Playfish's container sees them) for your movies, series and music: what's in them already, and where new titles go. " +
+              "Leave out what you don't want; you can add more later, under Admin."
+            : "The folders on this server (as Playfish's container sees them) that hold your movies, series and music. Leave out what you don't have; you can add " +
+              "more libraries later, under Libraries."}
+        </p>
+        <FolderField label="Movies" value={folders.movie} onChange={(v) => setFolders({ ...folders, movie: v })} hint="A folder per movie, or the videos themselves" />
+        <FolderField label="Series" value={folders.tv} onChange={(v) => setFolders({ ...folders, tv: v })} hint="A folder per series, its episodes named S01E01 and so on" />
+        <FolderField label="Music" value={folders.music} onChange={(v) => setFolders({ ...folders, music: v })} hint="A folder per artist or per album" />
+        {askTmdb && (
+          <label className="field">
+            <span className="field-label">TMDB API key{mode === "local" && " (optional)"}</span>
+            <input value={tmdb} onChange={(e) => setTmdb(e.target.value)} spellCheck={false} autoComplete="off" className="mono" />
+            <small className="muted">
+              {mode === "builtin"
+                ? "For finding titles, with their posters and details: free from themoviedb.org (Settings → API). You can also enter it later, under Admin."
+                : "For posters, descriptions and age ratings: free from themoviedb.org (Settings → API). Without one, titles go by their file names, with a frame " +
+                  "from each video as its picture."}
+            </small>
+          </label>
         )}
         <AccountFields {...fields} />
         {error && <div className="form-error">{error}</div>}
         <div className="pf-setup-actions">
           <Button onClick={() => setChosen(false)}>Back</Button>
           <Button type="submit" variant="primary" loading={busy} disabled={!ready}>
-            {source === "blofish" ? "Connect" : "Set up"}
+            Set up
           </Button>
         </div>
       </form>

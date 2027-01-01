@@ -95,6 +95,11 @@ pub(crate) async fn stopping() {
     let _ = stopping_signal().subscribe().wait_for(|s| *s).await;
 }
 
+/// Whether this Blofish has a TMDB key built in (so setup needn't give one).
+pub fn tmdb_key_built_in() -> bool {
+    tmdb::has_built_in_key()
+}
+
 /// How to run Blofish.
 pub struct Options {
     /// Where its database, settings and caches are.

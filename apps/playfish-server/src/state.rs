@@ -48,6 +48,8 @@ pub struct Inner {
     pub live: crate::livetv::Live,
     /// Live TV's channels as Playfish serves them (one steady stream each).
     pub streams: crate::live_stream::Streams,
+    /// Downloading built in: Blofish and its torrent client, running inside Playfish (None: not).
+    downloads: tokio::sync::Mutex<Option<crate::downloads::BuiltIn>>,
 }
 
 /// How Playfish converts (setting "transcoder").
@@ -94,12 +96,12 @@ impl std::ops::Deref for AppState {
 }
 
 impl AppState {
-    /// `built_in`: where the Blofish built into Playfish is (downloads.rs), when it is.
-    pub async fn new(db: SqlitePool, config_dir: &Path, built_in: Option<String>) -> anyhow::Result<Self> {
+    /// `built_in`: Blofish and its torrent client, when they run inside Playfish (downloads.rs).
+    pub async fn new(db: SqlitePool, config_dir: &Path, built_in: Option<crate::downloads::BuiltIn>) -> anyhow::Result<Self> {
         // The built-in Blofish's address, else the one from setup; PLAYFISH_BLOFISH_URL / _API_KEY
         // fill in when there's none.
-        let url = match built_in {
-            Some(u) => Some(u),
+        let url = match &built_in {
+            Some(b) => Some(b.url.clone()),
             None => db::setting(&db, "blofish_url").await?.or_else(|| crate::env("BLOFISH_URL")),
         };
         let key = db::setting(&db, "blofish_api_key").await?.or_else(|| crate::env("BLOFISH_API_KEY"));
@@ -142,8 +144,33 @@ impl AppState {
             playing: Default::default(),
             analysis,
             live,
+            downloads: tokio::sync::Mutex::new(built_in),
             streams: Default::default(),
         })))
+    }
+
+    /// Starts downloading built in (from setup), unless it runs already: where Blofish is.
+    pub async fn start_downloads(&self) -> anyhow::Result<String> {
+        let mut running = self.downloads.lock().await;
+        if let Some(b) = running.as_ref() {
+            return Ok(b.url.clone());
+        }
+        let b = crate::downloads::start(&self.config_dir).await?;
+        let url = b.url.clone();
+        *running = Some(b);
+        Ok(url)
+    }
+
+    /// Whether downloading is built in and running.
+    pub async fn downloads_built_in(&self) -> bool {
+        self.downloads.lock().await.is_some()
+    }
+
+    /// Stops the built-in Blofish and torrent client, if they run (Playfish is stopping).
+    pub async fn stop_downloads(&self) {
+        if let Some(b) = self.downloads.lock().await.take() {
+            b.stop().await;
+        }
     }
 
     pub async fn source(&self) -> Option<Source> {

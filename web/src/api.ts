@@ -50,6 +50,8 @@ export interface Status {
   source: LibrarySource | null;   // where the library comes from
   has_accounts: boolean;   // else setup makes the first admin
   tmdb_key_given: boolean;   // a TMDB key comes with Playfish: setup needn't ask
+  downloads_built_in: boolean;   // Playfish finds and downloads titles too (Blofish built in)
+  downloads_tmdb_key_given: boolean;   // downloading has a TMDB key: setup needn't ask
   user: User | null;
   blofish_url: string;
   library_updated_at: string | null;
@@ -118,7 +120,7 @@ export interface SourceInfo {
 export interface Folders { path: string; parent: string | null; folders: string[] }
 export type SetupRequest =
   | { source: "blofish"; blofish_url: string; api_key: string; username: string; password: string }
-  | { source: "local"; libraries: Omit<MediaLibrary, "id">[]; tmdb_api_key?: string; username: string; password: string };
+  | { source: "local" | "builtin"; libraries: Omit<MediaLibrary, "id">[]; tmdb_api_key?: string; username: string; password: string };
 export interface Progress {
   kind: PlayKind; item_id: number; position: number; duration: number; watched: boolean;
   title: string; subtitle: string; poster_url: string | null; series_id: number | null; updated_at: string;

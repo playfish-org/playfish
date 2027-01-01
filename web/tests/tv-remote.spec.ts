@@ -377,28 +377,48 @@ test("Admin → Users: adding an account, and editing one", async ({ page }) => 
   ]);
 });
 
-test("first setup makes Playfish's own admin account", async ({ page }) => {
+test("first setup: finding and downloading too, with Playfish's own admin account", async ({ page }) => {
   await serve(page);
   await page.route("**/api/status", (route) =>
-    route.fulfill({ json: { configured: false, source: null, has_accounts: false, tmdb_key_given: false, user: null, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false } }),
+    route.fulfill({
+      json: {
+        configured: false, source: null, has_accounts: false, tmdb_key_given: false, downloads_built_in: false, downloads_tmdb_key_given: false, user: null,
+        blofish_url: "", library_updated_at: null, library_error: null, needs_profile: false,
+      },
+    }),
   );
   let body: unknown;
   await page.route("**/api/setup", (route) => ((body = route.request().postDataJSON()), route.fulfill({ status: 400, json: { error: "stop here" } })));
   await page.goto("/");
-  await page.getByText("Blofish", { exact: true }).click();
+  await page.getByText("Find and download titles too").click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await typeIn(page.getByLabel("Blofish's address"), "http://blofish:7979");
-  await typeIn(page.getByLabel("API key"), "bfk_x");
+  await expect(page.getByRole("heading", { name: "Your media folders" })).toBeVisible();
+  // No Blofish to connect to: Playfish sets it up itself.
+  await expect(page.getByText("Blofish's address")).toHaveCount(0);
+  await typeIn(page.getByLabel("Movies"), "/data/movies");
+  await typeIn(page.getByLabel("Series"), "/data/tv");
+  // Downloading has no TMDB key here: setup asks for one (not optional).
+  await expect(page.getByText("TMDB API key", { exact: true })).toBeVisible();
+  await typeIn(page.getByLabel("TMDB API key"), "tmdbkey");
   await typeIn(page.getByLabel("Your username"), "michael");
   await typeIn(page.getByLabel(/^A password/), "secret1");
-  const connect = page.getByRole("button", { name: "Connect" });
+  const setUp = page.getByRole("button", { name: "Set up" });
   await typeIn(page.getByLabel("The password again"), "secret2");
   await expect(page.getByText("The two passwords aren't the same.")).toBeVisible();
-  await expect(connect).toBeDisabled();
+  await expect(setUp).toBeDisabled();
   await typeIn(page.getByLabel("The password again"), "secret1");
-  await connect.click();
+  await setUp.click();
   await expect(page.getByText("stop here")).toBeVisible();
-  expect(body).toEqual({ source: "blofish", blofish_url: "http://blofish:7979", api_key: "bfk_x", username: "michael", password: "secret1" });
+  expect(body).toEqual({
+    source: "builtin",
+    libraries: [
+      { name: "Movies", kind: "movie", folders: ["/data/movies"] },
+      { name: "Series", kind: "tv", folders: ["/data/tv"] },
+    ],
+    tmdb_api_key: "tmdbkey",
+    username: "michael",
+    password: "secret1",
+  });
 });
 
 test("first setup without Blofish: Playfish's own media folders", async ({ page }) => {

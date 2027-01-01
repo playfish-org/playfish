@@ -109,3 +109,87 @@ async fn report(what: &'static str, run: impl std::future::Future<Output = anyho
         tracing::error!("the built-in {what} stopped: {e:#}");
     }
 }
+
+/// What setup gives downloading: folders for Blofish's default libraries, and a TMDB key.
+pub struct SetUp<'a> {
+    /// Playfish's first admin: Blofish's admin gets the same name (the service key acts for
+    /// Playfish's people as the Blofish user of the same name).
+    pub admin: &'a str,
+    /// ("movie" | "tv" | "music", folder): each added to that kind's default library.
+    pub folders: &'a [(&'a str, String)],
+    /// For Blofish, unless it has one built in.
+    pub tmdb_key: Option<String>,
+}
+
+/// Sets up the built-in Blofish at `url` (just started, from setup): its admin account, with a
+/// password only Playfish knows (kept in the setting `downloads_admin_password`, so setup can be
+/// tried again), the folders, the TMDB key, and a service key for Playfish, which it returns.
+pub async fn set_up(db: &SqlitePool, url: &str, setup: SetUp<'_>) -> anyhow::Result<String> {
+    let http = reqwest::Client::builder().cookie_store(true).user_agent(crate::USER_AGENT).timeout(Duration::from_secs(30)).build()?;
+    let api = |path: &str| format!("{url}/api{path}");
+
+    // Blofish answers once its database is ready.
+    let mut status = None;
+    for _ in 0..50 {
+        if let Ok(r) = http.get(api("/auth/status")).send().await
+            && let Ok(v) = r.json::<serde_json::Value>().await
+        {
+            status = Some(v);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let status = status.context("the built-in Blofish didn't start")?;
+
+    let password = match crate::db::setting(db, "downloads_admin_password").await? {
+        Some(p) => p,
+        None => {
+            let p: String = rand::random::<[u8; 24]>().iter().map(|b| format!("{b:02x}")).collect();
+            crate::db::set_setting(db, "downloads_admin_password", &p).await?;
+            p
+        }
+    };
+    let account = serde_json::json!({ "username": setup.admin, "password": password });
+    let first = status["setup_required"].as_bool().unwrap_or(false);
+    let r = http.post(api(if first { "/auth/setup" } else { "/auth/login" })).json(&account).send().await?;
+    if !r.status().is_success() {
+        anyhow::bail!("downloading is already set up with other accounts ({}: {})", r.status(), r.text().await.unwrap_or_default());
+    }
+
+    for (kind, folder) in setup.folders {
+        let r = http.post(api("/rootfolders")).json(&serde_json::json!({ "path": folder, "media_type": kind })).send().await?;
+        if !r.status().is_success() {
+            let why = answer_error(r).await;
+            // (Set up before, and tried again.)
+            if !why.contains("is already a root folder") {
+                anyhow::bail!("{folder}: {why}");
+            }
+        }
+    }
+
+    if let Some(key) = setup.tmdb_key.filter(|_| !blofish_server::tmdb_key_built_in()) {
+        let mut settings: serde_json::Value = http.get(api("/settings")).send().await?.error_for_status()?.json().await?;
+        settings["tmdb_api_key"] = key.into();
+        if let Some(o) = settings.as_object_mut() {
+            o.remove("tmdb_built_in_key");
+        }
+        let r = http.put(api("/settings")).json(&settings).send().await?;
+        if !r.status().is_success() {
+            anyhow::bail!("saving the TMDB key: {}", answer_error(r).await);
+        }
+    }
+
+    let r = http.post(api("/keys")).json(&serde_json::json!({ "name": "Playfish", "kind": "service" })).send().await?;
+    if !r.status().is_success() {
+        anyhow::bail!("making Playfish's key: {}", answer_error(r).await);
+    }
+    let made: serde_json::Value = r.json().await?;
+    made["key"].as_str().map(str::to_string).context("no key in Blofish's answer")
+}
+
+/// The error in one of Blofish's answers.
+async fn answer_error(r: reqwest::Response) -> String {
+    let status = r.status();
+    let v = r.json::<serde_json::Value>().await.unwrap_or_default();
+    v["error"].as_str().map(str::to_string).unwrap_or_else(|| status.to_string())
+}

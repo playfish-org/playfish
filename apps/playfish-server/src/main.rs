@@ -61,7 +61,7 @@ async fn main() -> anyhow::Result<()> {
 
     let pool = db::connect(&config_dir).await?;
     let built_in = if downloads::built_in(&pool).await? { Some(downloads::start(&config_dir).await?) } else { None };
-    let state = state::AppState::new(pool, &config_dir, built_in.as_ref().map(|b| b.url.clone())).await?;
+    let state = state::AppState::new(pool, &config_dir, built_in).await?;
     library::start(state.clone());
     recordings::start(state.clone());
     livetv::start(state.clone());
@@ -76,7 +76,7 @@ async fn main() -> anyhow::Result<()> {
         .fallback(static_files::serve)
         .layer(compression())
         .layer(tower_http::trace::TraceLayer::new_for_http())
-        .with_state(state);
+        .with_state(state.clone());
 
     let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("bind {bind}"))?;
     tracing::info!("playfish-server {} listening on http://{bind} (config: {})", env!("CARGO_PKG_VERSION"), config_dir.display());
@@ -88,9 +88,7 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("shutting down");
         })
         .await?;
-    if let Some(b) = built_in {
-        b.stop().await;
-    }
+    state.stop_downloads().await;
     Ok(())
 }
 

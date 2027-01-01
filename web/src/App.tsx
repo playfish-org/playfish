@@ -59,7 +59,7 @@ export default function App() {
   if (status.isPending) return <Loading />;
   if (status.isError) return <div className="auth-shell"><div className="auth-card"><h1>Playfish can't start</h1><p className="muted">{String(status.error)}</p></div></div>;
   const s = status.data;
-  if (!s.configured) return <Setup suggestedUrl={s.blofish_url} firstAdmin={!s.has_accounts} tmdbKeyGiven={s.tmdb_key_given} />;
+  if (!s.configured) return <Setup firstAdmin={!s.has_accounts} tmdbKeyGiven={s.tmdb_key_given} downloadsTmdbKeyGiven={s.downloads_tmdb_key_given} />;
   if (!s.user) return <Login source={s.source} />;
   if (s.needs_profile) return <ProfilePicker />;
   if (back !== s.user.user_id) return null; // (a moment: the database answers in milliseconds)

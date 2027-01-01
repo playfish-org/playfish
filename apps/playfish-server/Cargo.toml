@@ -20,7 +20,7 @@ blofish-server.workspace = true
 blofish-torrent.workspace = true
 libfish-images = { workspace = true, features = ["axum"] }
 libfish-scan.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["cookies"] }
 futures = "0.3"
 anyhow.workspace = true
 serde.workspace = true

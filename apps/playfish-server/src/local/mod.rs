@@ -38,6 +38,11 @@ pub fn has_built_in_key() -> bool {
     BUILT_IN_KEY.is_some_and(|k| !k.trim().is_empty())
 }
 
+/// The TMDB key that comes with Playfish (PLAYFISH_TMDB_API_KEY, else the built-in one), if any.
+pub fn given_tmdb_key() -> Option<String> {
+    crate::env("TMDB_API_KEY").or_else(|| BUILT_IN_KEY.map(str::to_string)).map(|k| k.trim().to_string()).filter(|k| !k.is_empty())
+}
+
 #[derive(Clone)]
 pub struct Local {
     pub db: SqlitePool,
