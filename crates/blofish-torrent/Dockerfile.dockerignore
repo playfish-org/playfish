@@ -1,0 +1,9 @@
+target
+**/node_modules
+web/dist
+blofish-web/dist
+data
+.git
+*.db
+*.db-*
+.env

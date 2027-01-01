@@ -1,0 +1,12 @@
+/* web/src/blofish.css
+   Blofish: https://playfish.org
+   Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+
+   Blofish's own page after signing in: the way to Playfish (and, for admins, its key). */
+
+.bf-home { display: grid; gap: 14px; }
+.bf-home-admin { width: min(860px, calc(100vw - 32px)); max-width: none; }
+.bf-home-head { font-size: 1.05rem; margin: 12px 0 0; }
+.bf-home-form .input-row input { flex: 1; min-width: 0; }
+.bf-home .panel { margin: 0; }
+.bf-home-version { text-align: center; margin-top: 6px; }

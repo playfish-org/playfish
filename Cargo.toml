@@ -2,11 +2,12 @@
 # Playfish: https://playfish.org
 # Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 #
-# Rust workspace for Playfish's server; the shared crates come from the libfish submodule.
+# Rust workspace for Playfish: its server, the downloading parts (from Blofish, in crates/) and the
+# network-share mounter; the shared crates come from the libfish submodule.
 
 [workspace]
 resolver = "2"
-members = ["apps/playfish-server"]
+members = ["apps/playfish-server", "crates/blofish-server", "crates/blofish-torrent", "crates/torrent-api", "apps/blofish-mount"]
 
 [workspace.package]
 version = "0.4.0"
@@ -16,6 +17,7 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1"
+thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
@@ -29,6 +31,7 @@ libfish-model = { path = "libfish/crates/libfish-model" }
 libfish-images = { path = "libfish/crates/libfish-images" }
 libfish-scan = { path = "libfish/crates/libfish-scan" }
 blofish-client = { path = "libfish/crates/blofish-client" }
+torrent-api = { path = "crates/torrent-api" }
 
 [profile.release]
 lto = "thin"

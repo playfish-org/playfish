@@ -1,0 +1,36 @@
+# crates/blofish-torrent/Cargo.toml
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Cargo manifest for the headless BitTorrent daemon built on librqbit.
+
+[package]
+name = "blofish-torrent"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+description = "Headless BitTorrent daemon (librqbit) with a small REST API"
+
+[dependencies]
+torrent-api.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+reqwest.workspace = true
+chrono.workspace = true
+librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
+librqbit-core = { version = "9.1.0", default-features = false, features = ["sha1-ring"] }
+base64 = "0.22"
+bytes = "1"
+subtle = "2"
+url = "2"
+rand = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
