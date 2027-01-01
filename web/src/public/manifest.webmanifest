@@ -1,7 +1,7 @@
 {
   "name": "Playfish",
   "short_name": "Playfish",
-  "description": "Plays the library Blofish gathers",
+  "description": "Plays your movies, series, music and live TV",
   "id": "/",
   "start_url": "/",
   "scope": "/",

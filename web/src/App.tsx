@@ -131,7 +131,7 @@ const BLOFISH_ADMIN: { to: string; label: string; icon: ReactNode; at: RegExp }[
   { to: "/blofish/wanted", label: "Wanted", icon: Icons.wanted, at: /^\/blofish\/wanted(\/|$)/ },
   { to: "/blofish/activity", label: "Activity", icon: Icons.activity, at: /^\/blofish\/(activity|torrents)(\/|$)/ },
   { to: "/blofish/indexers", label: "Indexers", icon: Icons.indexers, at: /^\/blofish\/indexers(\/|$)/ },
-  { to: "/blofish/settings", label: "Blofish settings", icon: Icons.settings, at: /^\/blofish\/settings(\/|$)/ },
+  { to: "/blofish/settings", label: "Download settings", icon: Icons.settings, at: /^\/blofish\/settings(\/|$)/ },
   { to: "/blofish/system", label: "Services", icon: Icons.system, at: /^\/blofish\/system(\/|$)/ },
 ];
 
@@ -233,7 +233,7 @@ function Layout({ user, blofish, liveTv }: { user: User; blofish: boolean; liveT
           </div>
           {user.role === "admin" && blofish && (
             <div className="nav-section">
-              <div className="nav-title">Blofish</div>
+              <div className="nav-title">Downloads</div>
               {BLOFISH_ADMIN.map((e) => (
                 <NavLink key={e.to} to={e.to} className={() => (e.at.test(location.pathname) ? "nav-link active" : "nav-link")}>
                   {e.icon}

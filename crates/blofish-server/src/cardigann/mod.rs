@@ -130,7 +130,7 @@ async fn site_for(http: &reqwest::Client, ix: &Indexer) -> anyhow::Result<Site> 
     let id = ix.definition.as_deref().filter(|d| !d.is_empty()).ok_or_else(|| anyhow!("{} has no site definition", ix.name))?;
     let def = catalog::definition(http, id).await?;
     if !def.supported() {
-        bail!("{} needs a login, which Blofish does not support yet", def.name);
+        bail!("{} needs a login, which Playfish does not support yet", def.name);
     }
     Site::new(ix, def)
 }

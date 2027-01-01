@@ -74,7 +74,7 @@ export function UsersPage() {
                         <span className="avatar sm">{p.username.slice(0, 1).toUpperCase()}</span>
                         <strong>{p.username}</strong>
                         {admin && <Badge tone="accent">admin</Badge>}
-                        {!p.has_password && <Badge title="From before Playfish had its own accounts: their Blofish password becomes their Playfish one when they next sign in">Blofish password</Badge>}
+                        {!p.has_password && <Badge title="From before Playfish had its own accounts: their old password becomes their Playfish one when they next sign in">Old password</Badge>}
                       </span>
                     </td>
                     <td>{admin ? <span className="muted">All</span> : <LibrariesCell person={p} all={libs.data ?? []} name={libName} />}</td>
@@ -117,7 +117,7 @@ export function UsersPage() {
         <p className="muted small">
           Admins can watch everything, and manage Playfish. Until you set limits, a user can watch everything too (except libraries kept to some people, in Libraries).
           {blofish &&
-            " Discover lets someone find titles and request them from Blofish; Requests shows their requests on their way, with each download's progress. Both leave out what their limits don't allow, and their other profiles get what the account has."}
+            " Discover lets someone find titles and request them; Requests shows their requests on their way, with each download's progress. Both leave out what their limits don't allow, and their other profiles get what the account has."}
         </p>
       </section>
       {editing && <AccessDialog person={editing} onClose={() => setEditing(null)} />}
@@ -604,6 +604,22 @@ function BlofishConnection() {
   const [changing, setChanging] = useState(false);
   const info = source.data;
   if (info?.kind !== "blofish") return null;
+  if (info.built_in) {
+    return (
+      <section className="panel">
+        <h3>Downloads</h3>
+        <p className="small">
+          <Badge tone="accent">built in</Badge>{" "}
+          {info.blofish_key !== "service" && <Badge tone="bad">not working</Badge>}
+        </p>
+        <p className="muted small">
+          {info.blofish_key === "service"
+            ? "Playfish finds and downloads titles itself: its settings are under Downloads."
+            : "Playfish's downloading didn't answer: see the server's log."}
+        </p>
+      </section>
+    );
+  }
   return (
     <section className="panel">
       <div className="panel-head">

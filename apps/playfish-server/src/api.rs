@@ -424,7 +424,7 @@ async fn no_history_elsewhere(s: &AppState, to: &str) -> AppResult<()> {
     }
     let watched: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM progress").fetch_one(&s.db).await?;
     if watched > 0 {
-        let from = if now.kind() == "blofish" { "Blofish's library" } else { "Playfish's own library" };
+        let from = if now.kind() == "blofish" { "the library it downloads into" } else { "its own media folders" };
         return Err(bad(format!("Playfish has watch history from {from}, and can't move it to another library yet")));
     }
     Ok(())

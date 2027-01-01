@@ -192,10 +192,10 @@ async fn pass_on(State(s): State<AppState>, CurrentUser(u): CurrentUser, method:
     let status = r.status();
     if status == StatusCode::UNAUTHORIZED {
         // (Not the person's sign-in: Playfish's key.)
-        return Err(AppError::Blofish("Blofish refused Playfish's key (revoked?): give Playfish a new one under Admin → Libraries".into()));
+        return Err(AppError::Blofish("Playfish's downloading refused its key (revoked?)".into()));
     }
     if limited && status.is_success() {
-        let v: serde_json::Value = r.json().await.map_err(|e| AppError::Blofish(format!("unexpected answer from Blofish: {e}")))?;
+        let v: serde_json::Value = r.json().await.map_err(|e| AppError::Blofish(format!("unexpected answer from downloading: {e}")))?;
         let snap = s.snapshot().await;
         let limits = Limits { access: &access, view: crate::access::View::new(&access, &snap), snap: &snap };
         return limits.filter(answer, v).map(|v| Json(v).into_response()).ok_or(AppError::NotFound);
@@ -234,9 +234,9 @@ async fn tmdb_details(s: &AppState, u: &crate::api::User, media_type: &str, tmdb
     let acting = Acting { id: u.account_id, username: u.account_name.clone(), role: u.role.clone() };
     let r = client.forward(Method::GET, &format!("/discover/{media_type}/{tmdb_id}{ratings}"), &acting, HeaderMap::new(), Vec::new()).await?;
     if !r.status().is_success() {
-        return Err(AppError::Blofish(format!("Blofish couldn't get TMDB's details ({})", r.status())));
+        return Err(AppError::Blofish(format!("couldn't get TMDB's details ({})", r.status())));
     }
-    let v: serde_json::Value = r.json().await.map_err(|e| AppError::Blofish(format!("unexpected answer from Blofish: {e}")))?;
+    let v: serde_json::Value = r.json().await.map_err(|e| AppError::Blofish(format!("unexpected answer from downloading: {e}")))?;
     if !limited {
         return Ok(Json(v).into_response());
     }

@@ -223,7 +223,7 @@ export default function Home() {
     ...(homeSeries ?? []).filter((x) => (ratings.get(`series:${x.id}`) ?? 0) >= 7).map((x) => ({ r: ratings.get(`series:${x.id}`)!, m: undefined, x })),
   ].sort((a, b) => b.r - a.r);
   if (!movies.data?.some((m) => m.file) && !series.data?.some((x) => x.episode_file_count > 0) && !artists.data?.some((a) => a.track_file_count > 0))
-    return <div className="page"><EmptyState title="Nothing to play yet" hint="Movies, series and music show up here once Blofish has them on disk." /></div>;
+    return <div className="page"><EmptyState title="Nothing to play yet" hint="Movies, series and music show up here once they're on disk." /></div>;
 
   // On a TV, each card says what the banner shows for it: "<shelf>:<kind>:<id>" → its feature.
   const features = new Map<string, Feature>();

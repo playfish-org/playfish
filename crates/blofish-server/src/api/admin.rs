@@ -145,11 +145,14 @@ struct SettingsView {
     #[serde(flatten)]
     settings: Settings,
     tmdb_built_in_key: bool,
+    /// Built into Playfish: it sets the torrent client and the connection to it itself, so the
+    /// settings for them are hidden.
+    built_in: bool,
 }
 
 impl From<Settings> for SettingsView {
     fn from(settings: Settings) -> Self {
-        Self { settings, tmdb_built_in_key: crate::tmdb::has_built_in_key() }
+        Self { settings, tmdb_built_in_key: crate::tmdb::has_built_in_key(), built_in: crate::given("TORRENT_URL").is_some() }
     }
 }
 
@@ -208,7 +211,7 @@ pub async fn test_torrent(s: &AppState) -> Result<String, String> {
     let c = s.torrent().await;
     let h = c.health().await.map_err(|e| e.to_string())?;
     let st = c.stats().await.map_err(|e| e.to_string())?;
-    Ok(format!("blofish-torrent {} — {} torrents", h.version, st.torrents))
+    Ok(format!("Version {} — {} torrents", h.version, st.torrents))
 }
 
 // ------------------------------------------------------------------ root folders
@@ -398,7 +401,7 @@ async fn validate_indexer(s: &AppState, mut i: Indexer) -> AppResult<Indexer> {
             let id = i.definition.clone().filter(|d| !d.trim().is_empty()).ok_or_else(|| bad("pick a site"))?;
             let def = cardigann::catalog::definition(&s.http, id.trim()).await.map_err(|e| bad(format!("{e:#}")))?;
             if !def.supported() {
-                return Err(bad(format!("{} needs a login, which Blofish does not support yet", def.name)));
+                return Err(bad(format!("{} needs a login, which Playfish does not support yet", def.name)));
             }
             if i.url.trim().is_empty() {
                 i.url = def.links.first().cloned().unwrap_or_default();

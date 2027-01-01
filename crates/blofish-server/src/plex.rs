@@ -104,7 +104,7 @@ pub async fn refresh(http: &reqwest::Client, base: &str, token: &str, media_type
 /// Refresh every Plex library section (Services → Refresh libraries); how many there were.
 pub async fn refresh_all(http: &reqwest::Client, base: &str, token: &str) -> anyhow::Result<usize> {
     if base.is_empty() {
-        bail!("Plex isn't set up (Blofish settings → Media servers)");
+        bail!("Plex isn't set up (Download settings → Media servers)");
     }
     let root: Root = get_json(http, base, token, "/library/sections", &[]).await?;
     for s in &root.container.directories {

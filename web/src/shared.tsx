@@ -26,8 +26,8 @@ export function useBlofishAdmin(): boolean {
 export function ManageInBlofish({ path }: { path: string }) {
   if (!useBlofishAdmin()) return null;
   return (
-    <Link className="btn" to={`/blofish${path}`} title="Its page in Blofish: search for a release, rename, delete, monitor">
-      Manage in Blofish
+    <Link className="btn" to={`/blofish${path}`} title="Search for a release, rename, delete, monitor">
+      Manage
     </Link>
   );
 }

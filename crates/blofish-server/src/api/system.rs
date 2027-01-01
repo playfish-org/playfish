@@ -96,12 +96,12 @@ async fn image(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<Image
         return if ok {
             Ok(axum::response::Redirect::temporary(&q.u).into_response())
         } else {
-            Err(crate::error::bad("not an image host Blofish fetches from"))
+            Err(crate::error::bad("not an image host Playfish fetches from"))
         };
     }
     match crate::images::remote(&q.u, crate::images::snap(q.w)).await {
         Ok(bytes) => Ok(crate::images::response(bytes, 365 * 86400)),
-        Err(crate::images::Miss::NotAllowed) => Err(crate::error::bad("not an image host Blofish fetches from")),
+        Err(crate::images::Miss::NotAllowed) => Err(crate::error::bad("not an image host Playfish fetches from")),
         Err(crate::images::Miss::NotFound) => {
             Ok((axum::http::StatusCode::NOT_FOUND, [(axum::http::header::CACHE_CONTROL, "private, max-age=3600")]).into_response())
         }

@@ -33,7 +33,7 @@ fn base() -> String {
 }
 
 /// What the TMDB client says when there's no key.
-pub const NO_KEY: &str = "No TMDB API key: enter one in Settings → General, or build Blofish with BLOFISH_TMDB_API_KEY set";
+pub const NO_KEY: &str = "No TMDB API key: enter one under Download settings → General";
 
 /// A client with this key (`BLOFISH_TMDB_URL` may point it elsewhere).
 pub fn client(http: reqwest::Client, key: &str) -> Tmdb {

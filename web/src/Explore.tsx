@@ -178,7 +178,7 @@ function DownloadRow({ r, showWho, explore }: { r: RequestProgress; showWho: boo
                   {d.status === "downloading" && d.eta !== null && ` · ${formatEta(d.eta)} left`}
                 </span>
               </div>
-              {d.status === "failed" ? <p className="form-error small">{d.error ?? "The download failed: Blofish looks for another."}</p> : <Progress value={d.progress} tone={d.status === "importing" ? "good" : undefined} />}
+              {d.status === "failed" ? <p className="form-error small">{d.error ?? "The download failed: Playfish looks for another."}</p> : <Progress value={d.progress} tone={d.status === "importing" ? "good" : undefined} />}
             </div>
           ))
         )}

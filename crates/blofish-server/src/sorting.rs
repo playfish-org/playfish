@@ -233,7 +233,7 @@ async fn rename(from: &Path, to: &Path) -> anyhow::Result<()> {
     tokio::fs::rename(from, to).await.map_err(|e| {
         if e.raw_os_error() == Some(18) {
             // EXDEV: the libraries are on different disks or shares.
-            anyhow::anyhow!("{} and {} are on different disks: Blofish can only move within one share", from.display(), to.display())
+            anyhow::anyhow!("{} and {} are on different disks: Playfish can only move within one share", from.display(), to.display())
         } else {
             anyhow::anyhow!("move {} → {}: {e}", from.display(), to.display())
         }

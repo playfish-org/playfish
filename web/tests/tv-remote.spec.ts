@@ -353,8 +353,8 @@ test("Admin → Users: adding an account, and editing one", async ({ page }) => 
     return route.fulfill({ json: people });
   });
   await page.goto("/admin/users");
-  // Someone from before Playfish had accounts: their Blofish password, until they sign in.
-  await expect(page.getByRole("row", { name: /alex/ })).toContainText("Blofish password");
+  // Someone from before Playfish had accounts: their old password, until they sign in.
+  await expect(page.getByRole("row", { name: /alex/ })).toContainText("Old password");
   await page.getByRole("button", { name: "Add user" }).click();
   const dialog = page.getByRole("dialog");
   await typeIn(dialog.getByLabel("Username"), "sam");
@@ -421,7 +421,7 @@ test("first setup: finding and downloading too, with Playfish's own admin accoun
   });
 });
 
-test("first setup without Blofish: Playfish's own media folders", async ({ page }) => {
+test("first setup, just playing: Playfish's own media folders", async ({ page }) => {
   await serve(page);
   await page.route("**/api/status", (route) =>
     route.fulfill({ json: { configured: false, source: null, has_accounts: false, tmdb_key_given: false, user: null, blofish_url: "http://blofish:7979", library_updated_at: null, library_error: null, needs_profile: false } }),
@@ -1320,8 +1320,8 @@ test("Requests: each request's progress while it downloads, Play once it's ready
   expect((await focused(page)).name).toBe("a:Play");
 });
 
-test("Blofish's admin pages: in the menu for admins with a Blofish, under their own heading", async ({ page }) => {
-  const entries = ["Approvals", "Wanted", "Activity", "Indexers", "Blofish settings", "Services"];
+test("downloading's admin pages: in the menu for admins, under Downloads (no Blofish in sight)", async ({ page }) => {
+  const entries = ["Approvals", "Wanted", "Activity", "Indexers", "Download settings", "Services"];
   const menu = async () => {
     await page.locator(".sidebar a[href='/watchlist']").waitFor({ state: "attached" });
     return page.locator(".sidebar .nav-link").evaluateAll((els) => els.map((e) => e.textContent?.trim() ?? ""));
@@ -1329,6 +1329,8 @@ test("Blofish's admin pages: in the menu for admins with a Blofish, under their 
   await serve(page, { blofish: true, blofishApi: { "GET /me": blofishMe, "GET /requests": [request(1, "Arrival Day", "pending")] } });
   await page.goto("/");
   expect(await menu()).toEqual(expect.arrayContaining(entries));
+  await expect(page.locator(".sidebar .nav-title", { hasText: "Downloads" })).toHaveCount(1);
+  await expect(page.locator(".sidebar")).not.toContainText("Blofish");
   // Approvals: Blofish's Requests page, with Approve on what's waiting.
   await page.goto("/blofish/requests");
   await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
@@ -1382,7 +1384,7 @@ test("Admin → Users: a library kept to some people is off for others, and swit
   expect(access).toEqual([{ libraries: null, max_level: 4, allow_unrated: false, max_quality: "original" }]);
 });
 
-test("a library for Blofish's admins: its buttons above the titles, Manage in Blofish on a title, books in the menu", async ({ page }) => {
+test("a library for admins who download: its buttons above the titles, Manage on a title, books in the menu", async ({ page }) => {
   const audiobooks = { ...library(9, "Audiobooks", "audiobooks", "audiobook"), icon: "headphones" };
   const ebooks = { ...library(10, "Books", "books", "book"), icon: "book" };
   await serve(page, { blofish: true, blofishApi: { "GET /system/status": { tasks: [] }, "GET /library/duplicates": [] } });
@@ -1399,7 +1401,7 @@ test("a library for Blofish's admins: its buttons above the titles, Manage in Bl
   await expect(page.locator(".sidebar a[href='/library/audiobooks']")).toHaveCount(1);
   // A title: its page in Blofish.
   await page.goto("/movie/3");
-  await expect(page.getByRole("link", { name: "Manage in Blofish" })).toHaveAttribute("href", "/blofish/movies/3");
+  await expect(page.getByRole("link", { name: "Manage", exact: true })).toHaveAttribute("href", "/blofish/movies/3");
 
   // Not for users.
   await page.unrouteAll();
@@ -1415,7 +1417,7 @@ test("a library for Blofish's admins: its buttons above the titles, Manage in Bl
   await expect(page.locator(".sidebar a[href='/library/audiobooks']")).toHaveCount(1);
   await page.goto("/movie/3");
   await page.getByRole("link", { name: /Play/ }).first().waitFor();
-  await expect(page.getByRole("link", { name: "Manage in Blofish" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Manage", exact: true })).toHaveCount(0);
 });
 
 test("Services: each of Blofish's helpers with how it's doing, and its controls", async ({ page }) => {

@@ -51,6 +51,8 @@ struct SourceInfo {
     /// The Blofish key's kind: "read" (plays the library) or "service" (also acts for people).
     /// None: Blofish couldn't say.
     blofish_key: Option<String>,
+    /// Downloading is built in (Blofish runs inside Playfish): no address or key to manage.
+    built_in: bool,
     tmdb: Tmdb,
     scanning: bool,
     last_scan: Option<scan::Last>,
@@ -74,6 +76,7 @@ async fn source(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppRe
         kind: src.as_ref().map(|x| x.kind()),
         blofish_url: blofish.map(|c| c.base().to_string()),
         blofish_key,
+        built_in: s.downloads_built_in().await,
         tmdb: tmdb_info(&s).await?,
         scanning: scan::running(),
         last_scan: scan::last(),
@@ -115,12 +118,12 @@ async fn set_tmdb(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b
 
 async fn libraries(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<Json<Vec<MediaLibrary>>> {
     admin(&u)?;
-    let local = s.local().await.ok_or_else(|| bad("Playfish plays Blofish's library: its libraries are set up in Blofish"))?;
+    let local = s.local().await.ok_or_else(|| bad("Playfish finds and downloads titles: its libraries are under Download settings → Libraries"))?;
     Ok(Json(local.media_libraries().await?))
 }
 
 async fn save(s: &AppState, l: MediaLibrary) -> AppResult<Json<Vec<MediaLibrary>>> {
-    let local = s.local().await.ok_or_else(|| bad("Playfish plays Blofish's library: its libraries are set up in Blofish"))?;
+    let local = s.local().await.ok_or_else(|| bad("Playfish finds and downloads titles: its libraries are under Download settings → Libraries"))?;
     let l = super::check_library(&s.db, &l).await.map_err(bad)?;
     super::save_library(&s.db, &l).await?;
     s.scan_now.notify_one();
@@ -161,7 +164,7 @@ async fn remove_library(State(s): State<AppState>, CurrentUser(u): CurrentUser, 
 
 async fn scan_now(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppResult<StatusCode> {
     admin(&u)?;
-    s.local().await.ok_or_else(|| bad("Playfish plays Blofish's library: Blofish scans it"))?;
+    s.local().await.ok_or_else(|| bad("Playfish finds and downloads titles: its libraries are scanned under Download settings → Libraries"))?;
     s.scan_now.notify_one();
     Ok(StatusCode::ACCEPTED)
 }

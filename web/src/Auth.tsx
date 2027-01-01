@@ -53,7 +53,7 @@ export function Login({ source }: { source: LibrarySource | null }) {
         <Brand line="Plays your movies, series and music" />
         <h1>Sign in</h1>
         <p className="muted">
-          Use your Playfish account.{source === "blofish" && " (From before Playfish had its own: your Blofish username and password, once.)"}
+          Use your Playfish account.{source === "blofish" && " (From before Playfish had its own accounts: your old username and password, once.)"}
         </p>
         <label className="field">
           <span className="field-label">Username</span>

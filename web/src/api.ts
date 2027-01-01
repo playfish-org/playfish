@@ -113,6 +113,7 @@ export interface SourceInfo {
   kind: LibrarySource | null;
   blofish_url: string | null;
   blofish_key: "read" | "service" | null;   // the Blofish key's kind (null: Blofish couldn't say)
+  built_in: boolean;   // downloading is built in: no address or key to manage
   tmdb: { key_set: boolean; key_given: boolean; region: string };
   scanning: boolean;
   last_scan: { at: string; report: ScanReport } | null;
