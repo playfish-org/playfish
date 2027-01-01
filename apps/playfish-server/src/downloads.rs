@@ -73,14 +73,24 @@ impl Part {
 /// Starts the torrent client, then Blofish, each on a port of its own on 127.0.0.1.
 ///
 /// With PLAYFISH_TORRENT_URL, the torrent client is another container instead (blofish-torrent, at
-/// that address, with its key in PLAYFISH_TORRENT_API_KEY): where its traffic has to leave from an
+/// that address, with its key in PLAYFISH_TORRENT_API_KEY or its key file): where its traffic has to leave from an
 /// address of its own, e.g. one the router sends through a VPN.
 pub async fn start(config_dir: &Path) -> anyhow::Result<BuiltIn> {
     let dir = config_dir.join("downloads");
 
     let (torrent_url, torrent_key, torrent) = match crate::env("TORRENT_URL") {
         Some(url) => {
-            let key = crate::env("TORRENT_API_KEY").context("PLAYFISH_TORRENT_URL needs PLAYFISH_TORRENT_API_KEY: the torrent client's key")?;
+            // Its key: PLAYFISH_TORRENT_API_KEY, else the file it keeps it in (its Config folder,
+            // mounted read-only: PLAYFISH_TORRENT_API_KEY_FILE, /torrent-config/api_key).
+            let file = crate::env("TORRENT_API_KEY_FILE").unwrap_or_else(|| "/torrent-config/api_key".into());
+            let key = match crate::env("TORRENT_API_KEY") {
+                Some(k) => k,
+                None => std::fs::read_to_string(&file)
+                    .map(|k| k.trim().to_string())
+                    .ok()
+                    .filter(|k| !k.is_empty())
+                    .with_context(|| format!("PLAYFISH_TORRENT_URL needs the torrent client's key: PLAYFISH_TORRENT_API_KEY, or its key file at {file}"))?,
+            };
             (url.trim().trim_end_matches('/').to_string(), key.trim().to_string(), None)
         }
         None => {
