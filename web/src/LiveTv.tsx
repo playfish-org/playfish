@@ -741,8 +741,10 @@ export function LivePlayer() {
 
   // Keys (a remote's while nothing in the player has the focus): up and down change channel (the
   // guide's order; Channel Up is the next number), OK shows what's on, play/pause pauses.
+  // (Set before the page is drawn, not after: a key pressed as the next channel's page appeared,
+  // before an effect had run, went by the channel before's place and zapped to the same channel.)
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
-  useEffect(() => {
+  useLayoutEffect(() => {
     keys.current = (e) => {
     const v = video.current;
     const active = document.activeElement;

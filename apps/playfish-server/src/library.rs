@@ -47,6 +47,9 @@ pub fn start(state: AppState) {
                 if let Err(e) = client.watch(|| woke.notify_one()).await {
                     tracing::debug!("Blofish events: {e:#}");
                 }
+                if s.stopping() {
+                    return;
+                }
                 // Something may have changed while we weren't listening.
                 s.wake.notify_one();
             }
@@ -73,6 +76,9 @@ pub fn start(state: AppState) {
             let _ = tokio::time::timeout(Duration::from_secs(300), state.wake.notified()).await;
             // Changes come in bursts (an import touches several rows): gather them up.
             tokio::time::sleep(Duration::from_millis(800)).await;
+            if state.stopping() {
+                return;
+            }
             if let Err(e) = update(&state).await {
                 tracing::warn!("library update: {e:#}");
                 let mut snap = (**state.library.read().await).clone();
@@ -175,7 +181,16 @@ async fn load_local(state: &AppState, local: &crate::local::Local) -> anyhow::Re
     let old = state.library.read().await.clone();
     let changed =
         old.movies.len() != movies.len() || old.series.len() != series.len() || old.artists.len() != artists.len() || old.libraries.len() != libraries.len();
-    let snap = Snapshot { libraries, movies, series, artists, audiobooks: Vec::new(), seq: Some(old.seq.unwrap_or(0) + 1), updated_at: Some(crate::db::now()), error: None };
+    let snap = Snapshot {
+        libraries,
+        movies,
+        series,
+        artists,
+        audiobooks: Vec::new(),
+        seq: Some(old.seq.unwrap_or(0) + 1),
+        updated_at: Some(crate::db::now()),
+        error: None,
+    };
     if changed {
         tracing::info!(
             "library loaded: {} libraries, {} movies, {} series, {} artists",

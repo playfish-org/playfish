@@ -53,7 +53,6 @@ export interface Status {
   downloads_built_in: boolean;   // Playfish finds and downloads titles too (Blofish built in)
   downloads_tmdb_key_given: boolean;   // downloading has a TMDB key: setup needn't ask
   user: User | null;
-  blofish_url: string;
   library_updated_at: string | null;
   library_error: string | null;
   needs_profile: boolean;   // signed in, but "Who's watching?" first
@@ -111,7 +110,6 @@ export interface MediaLibrary { id: number; name: string; kind: "movie" | "tv" |
 export interface ScanReport { added: number; updated: number; removed: number; matched: number; problems: string[] }
 export interface SourceInfo {
   kind: LibrarySource | null;
-  blofish_url: string | null;
   blofish_key: "read" | "service" | null;   // the Blofish key's kind (null: Blofish couldn't say)
   built_in: boolean;   // downloading is built in: no address or key to manage
   tmdb: { key_set: boolean; key_given: boolean; region: string };
@@ -120,7 +118,6 @@ export interface SourceInfo {
 }
 export interface Folders { path: string; parent: string | null; folders: string[] }
 export type SetupRequest =
-  | { source: "blofish"; blofish_url: string; api_key: string; username: string; password: string }
   | { source: "local" | "builtin"; libraries: Omit<MediaLibrary, "id">[]; tmdb_api_key?: string; username: string; password: string };
 export interface Progress {
   kind: PlayKind; item_id: number; position: number; duration: number; watched: boolean;
@@ -319,7 +316,6 @@ export const api = {
   setLibrarySettings: (l: LibrarySettings) => request<LibrarySettings>("PUT", `/admin/libraries/${l.library_id}`, l),
   source: () => get<SourceInfo>("/admin/source"),
   setTmdb: (t: { api_key?: string; region: string }) => request<SourceInfo>("PUT", "/admin/source/tmdb", t),
-  setBlofishKey: (api_key: string) => request<{ kind: "read" | "service" }>("PUT", "/admin/source/blofish-key", { api_key }),
   mediaLibraries: () => get<MediaLibrary[]>("/admin/media-libraries"),
   addMediaLibrary: (l: Omit<MediaLibrary, "id">) => request<MediaLibrary[]>("POST", "/admin/media-libraries", l),
   editMediaLibrary: (l: MediaLibrary) => request<MediaLibrary[]>("PUT", `/admin/media-libraries/${l.id}`, l),

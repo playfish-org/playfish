@@ -15,7 +15,6 @@ use std::sync::Arc;
 use tokio::sync::{Notify, RwLock};
 
 /// Where Playfish looks for Blofish when nothing says otherwise (the compose service).
-pub const DEFAULT_BLOFISH_URL: &str = "http://blofish:7979";
 
 #[derive(Clone)]
 pub struct AppState(pub Arc<Inner>);
@@ -50,6 +49,9 @@ pub struct Inner {
     pub streams: crate::live_stream::Streams,
     /// Downloading built in: Blofish and its torrent client, running inside Playfish (None: not).
     downloads: tokio::sync::Mutex<Option<crate::downloads::BuiltIn>>,
+    /// Playfish is stopping: what runs in the background finishes instead of carrying on (and
+    /// doesn't warn that Blofish, stopping too, has gone).
+    stopping: std::sync::atomic::AtomicBool,
 }
 
 /// How Playfish converts (setting "transcoder").
@@ -98,13 +100,9 @@ impl std::ops::Deref for AppState {
 impl AppState {
     /// `built_in`: Blofish and its torrent client, when they run inside Playfish (downloads.rs).
     pub async fn new(db: SqlitePool, config_dir: &Path, built_in: Option<crate::downloads::BuiltIn>) -> anyhow::Result<Self> {
-        // The built-in Blofish's address, else the one from setup; PLAYFISH_BLOFISH_URL / _API_KEY
-        // fill in when there's none.
-        let url = match &built_in {
-            Some(b) => Some(b.url.clone()),
-            None => db::setting(&db, "blofish_url").await?.or_else(|| crate::env("BLOFISH_URL")),
-        };
-        let key = db::setting(&db, "blofish_api_key").await?.or_else(|| crate::env("BLOFISH_API_KEY"));
+        // With downloading built in: the Blofish inside Playfish, with the key setup made there.
+        let url = built_in.as_ref().map(|b| b.url.clone());
+        let key = db::setting(&db, "blofish_api_key").await?;
         let source = match db::setting(&db, "library_source").await?.as_deref() {
             Some("local") => Some(Source::Local(crate::local::Local::new(db.clone(), config_dir))),
             _ => match (url, key) {
@@ -145,6 +143,7 @@ impl AppState {
             analysis,
             live,
             downloads: tokio::sync::Mutex::new(built_in),
+            stopping: Default::default(),
             streams: Default::default(),
         })))
     }
@@ -166,8 +165,14 @@ impl AppState {
         self.downloads.lock().await.is_some()
     }
 
+    /// Whether Playfish is stopping.
+    pub fn stopping(&self) -> bool {
+        self.stopping.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Stops the built-in Blofish and torrent client, if they run (Playfish is stopping).
     pub async fn stop_downloads(&self) {
+        self.stopping.store(true, std::sync::atomic::Ordering::Relaxed);
         if let Some(b) = self.downloads.lock().await.take() {
             b.stop().await;
         }
@@ -198,21 +203,12 @@ impl AppState {
         self.source().await.ok_or_else(|| crate::error::AppError::Blofish("Playfish isn't set up yet".into()))
     }
 
-    /// Connects to another Blofish (from setup): saved, and the library loaded afresh.
+    /// Plays the built-in Blofish's library from now on (from setup), with the key made there:
+    /// saved, and the library loaded afresh.
     pub async fn connect(&self, client: BlofishClient, key: &str) -> anyhow::Result<()> {
-        db::set_setting(&self.db, "blofish_url", client.base()).await?;
         db::set_setting(&self.db, "blofish_api_key", key.trim()).await?;
         db::set_setting(&self.db, "library_source", "blofish").await?;
         self.switch(Source::Blofish(client)).await;
-        Ok(())
-    }
-
-    /// Another key for the Blofish Playfish plays from: saved, and used from now on (the library
-    /// stays as it is: it's the same Blofish).
-    pub async fn set_blofish_key(&self, client: BlofishClient, key: &str) -> anyhow::Result<()> {
-        db::set_setting(&self.db, "blofish_api_key", key.trim()).await?;
-        *self.source.write().await = Some(Source::Blofish(client));
-        self.wake.notify_one();
         Ok(())
     }
 

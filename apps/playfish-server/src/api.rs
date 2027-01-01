@@ -9,7 +9,7 @@
 use crate::db;
 use crate::error::{AppError, AppResult, bad};
 use crate::source::Source;
-use crate::state::{AppState, DEFAULT_BLOFISH_URL};
+use crate::state::AppState;
 use crate::stream;
 use axum::extract::{FromRequestParts, Path, Query, Request, State};
 use axum::http::request::Parts;
@@ -235,8 +235,6 @@ struct Status {
     user: Option<User>,
     /// Signed in, but a profile has to be picked first ("Who's watching?").
     needs_profile: bool,
-    /// Blofish's address (or the one setup suggests).
-    blofish_url: String,
     /// A TMDB key comes with Playfish (built in, or PLAYFISH_TMDB_API_KEY): setup needn't ask.
     tmdb_key_given: bool,
     /// Downloading is built in and running (Blofish inside Playfish).
@@ -253,13 +251,11 @@ struct Status {
 async fn status(State(s): State<AppState>, jar: CookieJar) -> AppResult<Json<Status>> {
     let user = user_of(&s, &jar).await?;
     let source = s.source().await;
-    let client = s.blofish().await;
     let lib = s.library.read().await.clone();
     Ok(Json(Status {
         configured: source.is_some(),
         source: source.as_ref().map(|x| x.kind()),
         has_accounts: crate::accounts::any(&s.db).await?,
-        blofish_url: client.map(|c| c.base().to_string()).or_else(|| crate::env("BLOFISH_URL")).unwrap_or_else(|| DEFAULT_BLOFISH_URL.into()),
         tmdb_key_given: crate::env("TMDB_API_KEY").is_some() || crate::local::has_built_in_key(),
         downloads_built_in: s.downloads_built_in().await,
         downloads_tmdb_key_given: blofish_server::tmdb_key_built_in() || crate::local::given_tmdb_key().is_some(),
@@ -284,14 +280,9 @@ pub async fn user_of(s: &AppState, jar: &CookieJar) -> AppResult<Option<User>> {
 
 #[derive(Deserialize)]
 struct Setup {
-    /// "local" (Playfish's own folders), "builtin" (Playfish finds and downloads titles too: the
-    /// built-in Blofish's library, in the folders given), or "blofish" (another Blofish's).
-    #[serde(default = "blofish")]
+    /// "local" (Playfish's own folders) or "builtin" (Playfish finds and downloads titles too: the
+    /// built-in Blofish's library, in the folders given).
     source: String,
-    #[serde(default)]
-    blofish_url: String,
-    #[serde(default)]
-    api_key: String,
     username: String,
     password: String,
     /// Playfish's own: its first libraries. Built in: the folders for movies, series and music.
@@ -300,10 +291,6 @@ struct Setup {
     /// Playfish's own: a TMDB key, for posters and details (optional).
     #[serde(default)]
     tmdb_api_key: Option<String>,
-}
-
-fn blofish() -> String {
-    "blofish".into()
 }
 
 /// Sets Playfish up: where its library comes from (a Blofish, with its address and an API key
@@ -363,18 +350,6 @@ async fn setup(State(s): State<AppState>, jar: CookieJar, Json(b): Json<Setup>) 
             }
             s.use_local().await.map_err(AppError::Internal)?;
             tracing::info!("playing Playfish's own library ({} libraries added by {})", libs.len(), admin.username);
-            admin
-        }
-        "blofish" => {
-            no_history_elsewhere(&s, "blofish").await?;
-            let client = BlofishClient::new(&b.blofish_url, &b.api_key, crate::USER_AGENT).map_err(|e| bad(e.to_string()))?;
-            client.check().await.map_err(|e| bad(format!("{e:#}")))?;
-            let admin = match admin {
-                Some(a) => a,
-                None => crate::accounts::create(&s.db, &b.username, &b.password, "admin").await?,
-            };
-            s.connect(client, &b.api_key).await.map_err(AppError::Internal)?;
-            tracing::info!("connected to Blofish at {} (by {})", b.blofish_url.trim(), admin.username);
             admin
         }
         "builtin" => {

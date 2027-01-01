@@ -47,7 +47,6 @@ struct Tmdb {
 struct SourceInfo {
     /// "blofish" or "local" (None: not set up).
     kind: Option<&'static str>,
-    blofish_url: Option<String>,
     /// The Blofish key's kind: "read" (plays the library) or "service" (also acts for people).
     /// None: Blofish couldn't say.
     blofish_key: Option<String>,
@@ -74,7 +73,6 @@ async fn source(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> AppRe
     };
     Ok(Json(SourceInfo {
         kind: src.as_ref().map(|x| x.kind()),
-        blofish_url: blofish.map(|c| c.base().to_string()),
         blofish_key,
         built_in: s.downloads_built_in().await,
         tmdb: tmdb_info(&s).await?,

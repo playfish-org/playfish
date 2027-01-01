@@ -1705,10 +1705,14 @@ test("Live TV: moved to the categories before the guide is in, the focus stays t
   await page.keyboard.press("Enter");
   await page.waitForURL(/\/live\/pluto-4$/);
   await expect(page.locator(".pf-live-info")).toContainText("Channel 4");
+  // (Each channel's page is up before the next press: pressed while it's still coming, a key has
+  // nothing to go to yet.)
   await page.keyboard.press("ArrowDown");
   await page.waitForURL(/\/live\/pluto-5$/);
+  await expect(page.locator(".pf-live-info")).toContainText("Channel 5");
   await page.keyboard.press("ArrowDown");
   await page.waitForURL(/\/live\/pluto-6$/);
+  await expect(page.locator(".pf-live-info")).toContainText("Channel 6");
   expect(await page.evaluate(() => (window as unknown as { playfishBack: () => boolean }).playfishBack())).toBe(true);
   await page.waitForURL(/\/live$/);
   await expect.poll(async () => page.evaluate(() => document.activeElement?.closest(".pf-guide-row")?.getAttribute("data-ch"))).toBe("pluto-6");

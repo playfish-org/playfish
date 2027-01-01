@@ -92,7 +92,7 @@ To try downloading without Docker: `PLAYFISH_DOWNLOADS=builtin` turns it on with
 git submodule update --init        # libfish/, the code shared with Blofish
 
 # The server (http://localhost:7980)
-PLAYFISH_CONFIG=./data PLAYFISH_BLOFISH_URL=http://localhost:7979 cargo run -p playfish-server
+PLAYFISH_CONFIG=./data cargo run -p playfish-server
 
 # The web app with hot reload (proxies /api to :7980)
 cd web && npm install && npm run dev
@@ -142,7 +142,6 @@ crates/blofish-server    downloading: requests, indexers, searching, importing a
                          (what was Blofish; docs/blofish)
 crates/playfish-torrent   the torrent client (librqbit), and crates/torrent-api, its API
 apps/playfish-mount       the optional network-share container (image playfish-mount)
-blofish-web              downloading's own small web page (not used when built in)
 apps/playfish-androidtv  the Android TV and Google TV app
 apps/playfish-tvos       the Apple TV app
 web/src                  the web app (React + TypeScript)

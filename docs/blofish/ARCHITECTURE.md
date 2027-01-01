@@ -8,7 +8,7 @@ Lidarr, Readarr, Newtarr, qBittorrent) with two programs:
 | `playfish-torrent` (`crates/playfish-torrent`) | Headless BitTorrent daemon (librqbit) with a small REST API | qBittorrent |
 | `blofish-server` (`crates/blofish-server`) | Web app + API: requests, indexers, movie/TV/music libraries, search, import, hunter, Plex | Seerr, Prowlarr, Radarr, Sonarr, Lidarr, Newtarr (Readarr later) |
 
-The React UI (`blofish-web/`) is built with Vite and embedded into the `blofish-server` binary.
+Its pages are in `libfish/web/blofish`, shown by Playfish; Blofish runs inside Playfish (`apps/playfish-server/src/downloads.rs`), with no program or web page of its own.
 
 ```
  browser ──► blofish-server :7979 ──► TMDB (metadata)

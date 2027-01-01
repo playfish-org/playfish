@@ -25,10 +25,9 @@ use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderName, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get, put};
+use axum::routing::{any, get};
 use axum::{Json, Router};
-use blofish_client::{Acting, BlofishClient};
-use serde::{Deserialize, Serialize};
+use blofish_client::Acting;
 
 /// The most a call may send on (settings, a torrent file).
 const MAX_BODY: usize = 16 << 20;
@@ -46,11 +45,7 @@ const ANSWERED: [HeaderName; 6] = [
 ];
 
 pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/blofish/{*path}", any(pass_on))
-        .route("/movies/{id}/tmdb", get(movie_tmdb))
-        .route("/series/{id}/tmdb", get(series_tmdb))
-        .route("/admin/source/blofish-key", put(set_key))
+    Router::new().route("/blofish/{*path}", any(pass_on)).route("/movies/{id}/tmdb", get(movie_tmdb)).route("/series/{id}/tmdb", get(series_tmdb))
 }
 
 /// What an answer holds, for leaving out what someone may not watch.
@@ -243,32 +238,6 @@ async fn tmdb_details(s: &AppState, u: &crate::api::User, media_type: &str, tmdb
     let snap = s.snapshot().await;
     let limits = Limits { access: &access, view: crate::access::View::new(&access, &snap), snap: &snap };
     limits.filter(Answer::Detail, v).map(|v| Json(v).into_response()).ok_or(AppError::NotFound)
-}
-
-#[derive(Deserialize)]
-struct NewKey {
-    api_key: String,
-}
-
-#[derive(Serialize)]
-struct KeyKind {
-    /// "read" or "service".
-    kind: String,
-}
-
-/// Gives Playfish another key for the same Blofish (a service key instead of a read key, or one
-/// to replace a revoked key). Checked with Blofish first.
-async fn set_key(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<NewKey>) -> AppResult<impl IntoResponse> {
-    if u.role != "admin" {
-        return Err(AppError::Forbidden);
-    }
-    let now = s.blofish().await.ok_or_else(|| bad("Playfish plays its own library: it has no Blofish key"))?;
-    let client = BlofishClient::new(now.base(), &b.api_key, crate::USER_AGENT).map_err(|e| bad(e.to_string()))?;
-    client.check().await.map_err(|e| bad(format!("{e:#}")))?;
-    let info = client.key_info().await.map_err(|e| bad(format!("{e:#}")))?;
-    s.set_blofish_key(client, &b.api_key).await.map_err(AppError::Internal)?;
-    tracing::info!("Playfish has a new Blofish key ({} key, by {})", info.kind, u.account_name);
-    Ok(Json(KeyKind { kind: info.kind }))
 }
 
 #[cfg(test)]

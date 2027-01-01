@@ -2,7 +2,7 @@
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// Blofish as a library: started by its own program (main.rs) or inside Playfish (built in).
+// Blofish as a library: downloading, run inside Playfish (apps/playfish-server/src/downloads.rs).
 
 mod api;
 mod api_keys;
@@ -50,7 +50,6 @@ mod service_from;
 mod settings;
 mod sorting;
 mod state;
-mod static_files;
 mod storage;
 mod tasks;
 mod tmdb;
@@ -125,7 +124,7 @@ pub async fn run(options: Options, listener: tokio::net::TcpListener, shutdown: 
     tasks::start(state.clone());
     storage::sync_at_startup(state.clone());
 
-    let app = Router::new().nest("/api", api::router()).fallback(static_files::serve).layer(tower_http::trace::TraceLayer::new_for_http()).with_state(state);
+    let app = Router::new().nest("/api", api::router()).layer(tower_http::trace::TraceLayer::new_for_http()).with_state(state);
 
     let addr = listener.local_addr().map(|a| a.to_string()).unwrap_or_default();
     tracing::info!("blofish-server {} listening on http://{addr} (config: {})", env!("CARGO_PKG_VERSION"), config_dir.display());
