@@ -120,6 +120,10 @@ pub async fn start(config_dir: &Path) -> anyhow::Result<BuiltIn> {
     if let Some(url) = crate::env("MOUNT_URL") {
         given.insert("MOUNT_URL".to_string(), url);
     }
+    // PLAYFISH_TMDB_API_KEY: the TMDB key for downloading too (a key entered in its settings wins).
+    if let Some(key) = crate::env("TMDB_API_KEY") {
+        given.insert("TMDB_API_KEY".to_string(), key);
+    }
     let options = blofish_server::Options { config_dir: dir.join("blofish"), given };
     let blofish = Part::spawn("Blofish", |stopped| blofish_server::run(options, blofish_listener, until(stopped)));
 

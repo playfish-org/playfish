@@ -66,7 +66,7 @@ impl AppState {
 
     pub async fn tmdb(&self) -> Tmdb {
         let s = self.settings.read().await;
-        crate::tmdb::client(self.http.clone(), crate::tmdb::effective_key(&s.tmdb_api_key))
+        crate::tmdb::client(self.http.clone(), &crate::tmdb::effective_key(&s.tmdb_api_key))
     }
 }
 

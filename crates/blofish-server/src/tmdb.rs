@@ -15,15 +15,22 @@ const BUILT_IN_KEY: Option<&str> = match option_env!("BLOFISH_TMDB_API_KEY") {
     None => option_env!("ARGUS_TMDB_API_KEY"),
 };
 
-pub fn has_built_in_key() -> bool {
-    BUILT_IN_KEY.is_some_and(|k| !k.trim().is_empty())
+/// The key the program Blofish runs in gives it (Playfish's PLAYFISH_TMDB_API_KEY), if any.
+fn given_key() -> Option<String> {
+    crate::given("TMDB_API_KEY").map(|k| k.trim().to_string()).filter(|k| !k.is_empty())
 }
 
-/// The key from Settings when one is entered, otherwise the built-in key.
-pub fn effective_key(configured: &str) -> &str {
+/// A key comes without entering one: given by Playfish, or compiled in.
+pub fn has_built_in_key() -> bool {
+    given_key().is_some() || BUILT_IN_KEY.is_some_and(|k| !k.trim().is_empty())
+}
+
+/// The key from Settings when one is entered, otherwise the one Playfish gives, otherwise the
+/// built-in key.
+pub fn effective_key(configured: &str) -> String {
     match configured.trim() {
-        "" => BUILT_IN_KEY.unwrap_or("").trim(),
-        k => k,
+        "" => given_key().unwrap_or_else(|| BUILT_IN_KEY.unwrap_or("").trim().to_string()),
+        k => k.to_string(),
     }
 }
 
