@@ -58,10 +58,11 @@ struct Inner {
     statuses: Vec<Status>,
 }
 
-/// `name` (BLOFISH_…), or its ARGUS_… spelling from before the rename.
+/// `name` (BLOFISH_…), or its PLAYFISH_… spelling (as playfish-mount), or its ARGUS_… one from
+/// before the rename.
 fn env(name: &str) -> Option<String> {
-    let old = name.replacen("BLOFISH_", "ARGUS_", 1);
-    std::env::var(name).or_else(|_| std::env::var(old)).ok().filter(|v| !v.trim().is_empty())
+    let names = [name.replacen("BLOFISH_", "PLAYFISH_", 1), name.to_string(), name.replacen("BLOFISH_", "ARGUS_", 1)];
+    names.iter().find_map(|n| std::env::var(n).ok()).filter(|v| !v.trim().is_empty())
 }
 
 #[tokio::main]

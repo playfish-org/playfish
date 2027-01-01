@@ -12,6 +12,8 @@
 //! `<config>/downloads/blofish` and `<config>/downloads/torrent`. Blofish is told its torrent
 //! client's address and key, and to take service keys only from 127.0.0.1, whatever its own
 //! settings say (a Blofish moved into Playfish keeps the addresses of its old containers).
+//! PLAYFISH_TORRENT_PORT sets the port peers connect to (6881), and PLAYFISH_MOUNT_URL where the
+//! optional network-share container is.
 
 use anyhow::Context;
 use sqlx::SqlitePool;
@@ -72,17 +74,27 @@ pub async fn start(config_dir: &Path) -> anyhow::Result<BuiltIn> {
 
     let torrent_listener = TcpListener::bind("127.0.0.1:0").await.context("the torrent client's port")?;
     let torrent_addr = torrent_listener.local_addr()?;
-    let torrent = blofish_torrent::Config::built_in(dir.join("torrent"), torrent_addr)?;
+    let mut torrent = blofish_torrent::Config::built_in(dir.join("torrent"), torrent_addr)?;
+    // PLAYFISH_TORRENT_PORT: the port peers connect to (else BLOFISH_TORRENT_LISTEN_PORT, 6881).
+    if let Some(port) = crate::env("TORRENT_PORT") {
+        torrent.listen_port = port.trim().parse().context("PLAYFISH_TORRENT_PORT must be a port number")?;
+    }
     let torrent_key = torrent.api_key.clone().unwrap_or_default();
     let torrent = Part::spawn("torrent client", |stopped| blofish_torrent::run(torrent, torrent_listener, until(stopped)));
 
     let blofish_listener = TcpListener::bind("127.0.0.1:0").await.context("Blofish's port")?;
     let blofish_addr = blofish_listener.local_addr()?;
-    let given = HashMap::from([
+    let mut given = HashMap::from([
         ("TORRENT_URL".to_string(), format!("http://{torrent_addr}")),
         ("TORRENT_API_KEY".to_string(), torrent_key),
         ("SERVICE_KEY_FROM".to_string(), "127.0.0.1".to_string()),
     ]);
+    // The network-share container (playfish-mount), if there is one: PLAYFISH_MOUNT_URL (e.g.
+    // http://127.0.0.1:9092 when it shares Playfish's network); its key is in its Config folder,
+    // mounted at /mount-config (else BLOFISH_MOUNT_URL / _API_KEY_FILE, as before).
+    if let Some(url) = crate::env("MOUNT_URL") {
+        given.insert("MOUNT_URL".to_string(), url);
+    }
     let options = blofish_server::Options { config_dir: dir.join("blofish"), given };
     let blofish = Part::spawn("Blofish", |stopped| blofish_server::run(options, blofish_listener, until(stopped)));
 

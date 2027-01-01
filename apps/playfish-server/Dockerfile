@@ -3,7 +3,8 @@
 # Playfish: https://playfish.org
 # Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 #
-# Docker image for Playfish, with a trimmed ffmpeg and GPU transcoding support.
+# Docker image for Playfish, with a trimmed ffmpeg and GPU transcoding support, and downloading
+# built in (Blofish and its torrent client run inside the same program, when setup turns it on).
 
 # Build from the workspace root:  docker build -f apps/playfish-server/Dockerfile -t playfish-server .
 
@@ -68,10 +69,14 @@ RUN curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSI
 FROM rust:1-trixie AS build
 # The build (from the deploy): /api/about reports it.
 ARG FISH_BUILD=dev
-# Optional TMDB key compiled into the binary, for Playfish's own library (see local/mod.rs): the
-# release passes the repository's secret, docker-compose the one in .env.
+# Optional TMDB key compiled into the binary, for Playfish's own library (local/mod.rs) and for
+# downloading (crates/blofish-server/src/tmdb.rs): one key for both, given by either name (the
+# release passes the repository's secret, docker-compose the one in .env, the Unraid deploy the
+# server's playfish-server.args).
 ARG PLAYFISH_TMDB_API_KEY=""
-ENV PLAYFISH_TMDB_API_KEY=${PLAYFISH_TMDB_API_KEY}
+ARG BLOFISH_TMDB_API_KEY=""
+ENV PLAYFISH_TMDB_API_KEY=${PLAYFISH_TMDB_API_KEY:-$BLOFISH_TMDB_API_KEY} \
+    BLOFISH_TMDB_API_KEY=${BLOFISH_TMDB_API_KEY:-$PLAYFISH_TMDB_API_KEY}
 WORKDIR /src
 COPY . .
 COPY --from=web /app/web/dist web/dist
@@ -104,10 +109,11 @@ COPY --from=build /usr/local/bin/playfish-server /usr/local/bin/playfish-server
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,video,utility \
     PLAYFISH_BIND=0.0.0.0:7980 \
     PLAYFISH_CONFIG=/config \
-    RUST_LOG="info,sqlx=warn,tower_http=warn"
+    RUST_LOG="info,sqlx=warn,tower_http=warn,lofty=error,html5ever=error,librqbit=warn,librqbit_dht=warn,librqbit_tracker_comms=warn"
 
 # Unraid defaults: nobody (99) / users (100). Override with `--user PUID:PGID`.
 USER 99:100
-EXPOSE 7980/tcp
+# 7980: the web app and API. 6881: the torrent client's peers (with downloading built in).
+EXPOSE 7980/tcp 6881/tcp 6881/udp
 VOLUME ["/config"]
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/playfish-server"]
