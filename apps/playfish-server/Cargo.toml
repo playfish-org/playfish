@@ -15,6 +15,9 @@ publish.workspace = true
 [dependencies]
 libfish-model.workspace = true
 blofish-client.workspace = true
+# Downloading built in: Blofish and its torrent client, run inside Playfish (downloads.rs).
+blofish-server.workspace = true
+blofish-torrent.workspace = true
 libfish-images = { workspace = true, features = ["axum"] }
 libfish-scan.workspace = true
 reqwest.workspace = true

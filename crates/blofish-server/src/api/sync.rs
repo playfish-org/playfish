@@ -126,7 +126,8 @@ async fn events(
         Some((stream::iter(events), (s, last)))
     })
     .flatten();
-    let all = stream::once(async move { first }).chain(later).map(Ok);
+    // (Ends when Blofish stops, so it can: clients reconnect, resuming where they were.)
+    let all = stream::once(async move { first }).chain(later).map(Ok).take_until(crate::stopping());
     Ok(Sse::new(all).keep_alive(KeepAlive::default()))
 }
 

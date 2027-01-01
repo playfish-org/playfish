@@ -57,7 +57,11 @@ impl AppState {
 
     pub async fn torrent(&self) -> TorrentClient {
         let s = self.settings.read().await;
-        TorrentClient::new(&s.torrent_url, &torrent_key(&s.torrent_api_key))
+        // Built into Playfish: its own torrent client, whatever the settings say (a Blofish moved
+        // into Playfish keeps the address of the container it had before).
+        let url = crate::given("TORRENT_URL").unwrap_or_else(|| s.torrent_url.clone());
+        let key = crate::given("TORRENT_API_KEY").unwrap_or_else(|| torrent_key(&s.torrent_api_key));
+        TorrentClient::new(&url, &key)
     }
 
     pub async fn tmdb(&self) -> Tmdb {

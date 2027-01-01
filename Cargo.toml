@@ -32,6 +32,8 @@ libfish-images = { path = "libfish/crates/libfish-images" }
 libfish-scan = { path = "libfish/crates/libfish-scan" }
 blofish-client = { path = "libfish/crates/blofish-client" }
 torrent-api = { path = "crates/torrent-api" }
+blofish-server = { path = "crates/blofish-server" }
+blofish-torrent = { path = "crates/blofish-torrent" }
 
 [profile.release]
 lto = "thin"

@@ -94,9 +94,14 @@ impl std::ops::Deref for AppState {
 }
 
 impl AppState {
-    pub async fn new(db: SqlitePool, config_dir: &Path) -> anyhow::Result<Self> {
-        // The address and key from setup; PLAYFISH_BLOFISH_URL / _API_KEY fill in when there's none.
-        let url = db::setting(&db, "blofish_url").await?.or_else(|| crate::env("BLOFISH_URL"));
+    /// `built_in`: where the Blofish built into Playfish is (downloads.rs), when it is.
+    pub async fn new(db: SqlitePool, config_dir: &Path, built_in: Option<String>) -> anyhow::Result<Self> {
+        // The built-in Blofish's address, else the one from setup; PLAYFISH_BLOFISH_URL / _API_KEY
+        // fill in when there's none.
+        let url = match built_in {
+            Some(u) => Some(u),
+            None => db::setting(&db, "blofish_url").await?.or_else(|| crate::env("BLOFISH_URL")),
+        };
         let key = db::setting(&db, "blofish_api_key").await?.or_else(|| crate::env("BLOFISH_API_KEY"));
         let source = match db::setting(&db, "library_source").await?.as_deref() {
             Some("local") => Some(Source::Local(crate::local::Local::new(db.clone(), config_dir))),

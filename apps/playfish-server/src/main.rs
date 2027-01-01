@@ -12,19 +12,20 @@
 mod access;
 mod accounts;
 mod admin;
-mod audiobooks;
 mod analysis;
 mod api;
+mod audiobooks;
 mod blofish_api;
 mod db;
+mod downloads;
 mod error;
 mod fingerprint;
 mod hwaccel;
 mod libraries;
 mod library;
+mod lists;
 mod live_stream;
 mod livetv;
-mod lists;
 mod local;
 mod playing;
 mod profiles;
@@ -50,12 +51,17 @@ pub const USER_AGENT: &str = concat!("playfish/", env!("CARGO_PKG_VERSION"), " (
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,tower_http=warn"))).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+            EnvFilter::new("info,sqlx=warn,tower_http=warn,lofty=error,html5ever=error,librqbit=warn,librqbit_dht=warn,librqbit_tracker_comms=warn")
+        }))
+        .init();
     let config_dir = PathBuf::from(env("CONFIG").unwrap_or_else(|| "/config".into()));
     let bind = env("BIND").unwrap_or_else(|| "0.0.0.0:7980".into());
 
     let pool = db::connect(&config_dir).await?;
-    let state = state::AppState::new(pool, &config_dir).await?;
+    let built_in = if downloads::built_in(&pool).await? { Some(downloads::start(&config_dir).await?) } else { None };
+    let state = state::AppState::new(pool, &config_dir, built_in.as_ref().map(|b| b.url.clone())).await?;
     library::start(state.clone());
     recordings::start(state.clone());
     livetv::start(state.clone());
@@ -82,6 +88,9 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("shutting down");
         })
         .await?;
+    if let Some(b) = built_in {
+        b.stop().await;
+    }
     Ok(())
 }
 
